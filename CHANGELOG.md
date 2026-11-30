@@ -6,12 +6,11 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ### Added
 
-- The control-plane Deployment renders a `lifecycle.preStop` hook with the native Kubernetes `Sleep` action, so Endpoints and kube-proxy drop the pod before `server.Shutdown` closes the listener. `shutdown.preStopSleepSeconds` (default `5`) sets the duration, and `0` omits the hook. `test/chart/shutdown_test.go` asserts the hook and the shutdown invariant, and the `chart` job in verify.yml runs it (#98).
+- The control-plane Deployment renders a `lifecycle.preStop` hook with the native Kubernetes `Sleep` action, so Endpoints and kube-proxy drop the pod before `server.Shutdown` closes the listener. `shutdown.preStopSleepSeconds` (default `5`) sets the duration, and `0` omits the hook. The hook is rendered only on Kubernetes 1.30 or later; the chart floor stays 1.27+, and on 1.27-1.29 the hook is skipped so endpoint drain relies on the grace period. `test/chart/shutdown_test.go` asserts the hook, the version gate, and the shutdown invariant, and the `chart` job in verify.yml runs it (#98).
 
 ### Changed
 
 - The chart default `shutdown.gracePeriodSeconds` is `35`, so `shutdown.budgetSeconds` plus `shutdown.preStopSleepSeconds` fits inside the grace period with a 5-second exit margin. `helm template` now fails when the sum is not smaller than the grace period, with a message that names all three values (#98).
-- The chart requires Kubernetes 1.30 or later, because the preStop `Sleep` action is enabled by default from 1.30. `Chart.yaml` `kubeVersion` and the chart README state the new floor (#98).
 
 ### Deprecated
 

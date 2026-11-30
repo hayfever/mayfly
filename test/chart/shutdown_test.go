@@ -2,7 +2,9 @@
 // preStop Sleep hook, the termination grace period, and the invariant that the
 // stop budget plus the preStop sleep is smaller than the grace period. The
 // chart applies the invariant in templates/configmap.yaml with `fail`, so the
-// negative cases assert that helm template rejects the values.
+// negative cases assert that helm template rejects the values. The hook is
+// rendered only on Kubernetes 1.30+, where the native Sleep action is
+// default-enabled.
 
 package chart
 
@@ -77,7 +79,15 @@ const (
 	defaultBudget        = 25
 	defaultPreStop       = 5
 	defaultGrace         = 35
+	kubeVersion129       = "1.29.0"
+	kubeVersion130       = "1.30.0"
+	kubeVersion134       = "1.34.0"
 )
+
+// kubeVersionArgs returns helm --kube-version flags for the given version.
+func kubeVersionArgs(version string) []string {
+	return []string{"--kube-version", version}
+}
 
 // renderShutdown runs helm template with the given extra arguments and returns
 // the control-plane Deployment and the ConfigMap that holds config.yaml.
@@ -171,31 +181,32 @@ func shutdownBudget(t *testing.T, config shutdownManifest) string {
 	return fmt.Sprint(value)
 }
 
-// checkShutdown asserts the hook, the grace period, the rendered budget, and
-// the strict invariant.
-func checkShutdown(t *testing.T, got shutdownRender, budget, preStop, grace int) {
+// checkShutdown asserts the rendered hook (hookSeconds is 0 when the hook
+// must be absent), the grace period, the rendered budget, and the strict
+// value invariant.
+func checkShutdown(t *testing.T, got shutdownRender, budget, hookSeconds, grace int) {
 	t.Helper()
-	if budget+preStop >= grace {
-		t.Fatalf("test case is invalid: budget %d + preStop %d is not less than grace %d", budget, preStop, grace)
+	if hookSeconds < 0 {
+		t.Fatalf("test case is invalid: hookSeconds %d", hookSeconds)
 	}
 
 	container := mayflydContainer(t, got.deployment)
-	if preStop > 0 {
+	if hookSeconds > 0 {
 		if container.Lifecycle == nil || container.Lifecycle.PreStop == nil {
-			t.Fatalf("%q has no lifecycle.preStop hook with preStopSleepSeconds=%d", mayflydContainerName, preStop)
+			t.Fatalf("%q has no lifecycle.preStop hook; want sleep.seconds=%d", mayflydContainerName, hookSeconds)
 		}
 		hook := container.Lifecycle.PreStop
 		if hook.Sleep == nil {
 			t.Fatalf("%q preStop has no native sleep action", mayflydContainerName)
 		}
-		if hook.Sleep.Seconds != preStop {
-			t.Errorf("%q preStop sleep.seconds = %d, want %d", mayflydContainerName, hook.Sleep.Seconds, preStop)
+		if hook.Sleep.Seconds != hookSeconds {
+			t.Errorf("%q preStop sleep.seconds = %d, want %d", mayflydContainerName, hook.Sleep.Seconds, hookSeconds)
 		}
 		if hook.Exec != nil || hook.HTTPGet != nil {
 			t.Errorf("%q preStop must render the sleep action only, got exec=%v httpGet=%v", mayflydContainerName, hook.Exec, hook.HTTPGet)
 		}
 	} else if container.Lifecycle != nil {
-		t.Errorf("%q renders a lifecycle block with preStopSleepSeconds=0: %+v", mayflydContainerName, container.Lifecycle)
+		t.Errorf("%q renders a lifecycle block; want none: %+v", mayflydContainerName, container.Lifecycle)
 	}
 
 	gracePeriod := got.deployment.Spec.Template.Spec.TerminationGracePeriodSeconds
@@ -210,34 +221,64 @@ func checkShutdown(t *testing.T, got shutdownRender, budget, preStop, grace int)
 	}
 }
 
-// TestShutdownDefaults asserts the shipped defaults: a 5 second preStop Sleep
-// hook, a 35 second grace period, and a 25 second stop budget.
+// TestShutdownDefaults asserts the shipped defaults on Kubernetes 1.30: a
+// 5 second preStop Sleep hook, a 35 second grace period, and a 25 second
+// stop budget.
 func TestShutdownDefaults(t *testing.T) {
 	helm := helmPath(t)
 	dir := resolveChartDir(t)
-	checkShutdown(t, renderShutdown(t, helm, dir), defaultBudget, defaultPreStop, defaultGrace)
+	got := renderShutdown(t, helm, dir, kubeVersionArgs(kubeVersion130)...)
+	checkShutdown(t, got, defaultBudget, defaultPreStop, defaultGrace)
+	if defaultBudget+defaultPreStop >= defaultGrace {
+		t.Fatalf("defaults break the invariant: %d + %d >= %d", defaultBudget, defaultPreStop, defaultGrace)
+	}
 }
 
 // TestShutdownDisabled asserts that preStopSleepSeconds=0 omits the lifecycle
-// block and keeps the other defaults.
+// block on Kubernetes 1.34 and keeps the other defaults.
 func TestShutdownDisabled(t *testing.T) {
 	helm := helmPath(t)
 	dir := resolveChartDir(t)
-	got := renderShutdown(t, helm, dir, "--set", "shutdown.preStopSleepSeconds=0")
+	got := renderShutdown(t, helm, dir, append(kubeVersionArgs(kubeVersion134), "--set", "shutdown.preStopSleepSeconds=0")...)
 	checkShutdown(t, got, defaultBudget, 0, defaultGrace)
 }
 
-// TestShutdownCustomValues asserts a valid custom set: a 10 second hook, a 40
-// second grace period, and a 25 second budget.
+// TestShutdownCustomValues asserts a valid custom set on Kubernetes 1.30: a
+// 10 second hook, a 40 second grace period, and a 25 second budget.
 func TestShutdownCustomValues(t *testing.T) {
 	helm := helmPath(t)
 	dir := resolveChartDir(t)
-	got := renderShutdown(t, helm, dir,
+	got := renderShutdown(t, helm, dir, append(kubeVersionArgs(kubeVersion130),
 		"--set", "shutdown.preStopSleepSeconds=10",
 		"--set", "shutdown.gracePeriodSeconds=40",
 		"--set", "shutdown.budgetSeconds=25",
-	)
+	)...)
 	checkShutdown(t, got, 25, 10, 40)
+}
+
+// TestShutdownHookGatedByKubeVersion asserts that the hook is omitted on
+// Kubernetes 1.27 and 1.29, even with the default 5 second sleep, and is
+// present on 1.30 and 1.34. The budget and grace period are unchanged.
+func TestShutdownHookGatedByKubeVersion(t *testing.T) {
+	helm := helmPath(t)
+	dir := resolveChartDir(t)
+
+	cases := []struct {
+		version     string
+		hookSeconds int
+	}{
+		{version: "1.27.0", hookSeconds: 0},
+		{version: kubeVersion129, hookSeconds: 0},
+		{version: kubeVersion130, hookSeconds: defaultPreStop},
+		{version: kubeVersion134, hookSeconds: defaultPreStop},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.version, func(t *testing.T) {
+			got := renderShutdown(t, helm, dir, kubeVersionArgs(tc.version)...)
+			checkShutdown(t, got, defaultBudget, tc.hookSeconds, defaultGrace)
+		})
+	}
 }
 
 // TestShutdownInvariantIsRejected is the negative check. Each case renders
@@ -246,6 +287,8 @@ func TestShutdownCustomValues(t *testing.T) {
 // default pair (budget 25, grace 30) with the new 5 second hook: the sum is not
 // strictly smaller than the grace period. The other two cases keep
 // preStopSleepSeconds=0 so the original budget < grace check stays covered.
+// The fail is unconditional: it still bites on Kubernetes 1.29, where the
+// hook is not rendered, and on 1.30, where it is.
 func TestShutdownInvariantIsRejected(t *testing.T) {
 	helm := helmPath(t)
 	dir := resolveChartDir(t)
@@ -280,17 +323,20 @@ func TestShutdownInvariantIsRejected(t *testing.T) {
 		},
 	}
 
+	kubeVersions := []string{kubeVersion129, kubeVersion130}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			stderr := renderShutdownError(t, helm, dir,
-				"--set", fmt.Sprintf("shutdown.budgetSeconds=%d", tc.budget),
-				"--set", fmt.Sprintf("shutdown.preStopSleepSeconds=%d", tc.preStop),
-				"--set", fmt.Sprintf("shutdown.gracePeriodSeconds=%d", tc.grace),
-			)
-			if !strings.Contains(stderr, tc.wantMessage) {
-				t.Errorf("helm template failed without the invariant message %q:\n%s", tc.wantMessage, stderr)
-			}
-		})
+		for _, version := range kubeVersions {
+			t.Run(tc.name+"/k8s-"+version, func(t *testing.T) {
+				stderr := renderShutdownError(t, helm, dir, append(kubeVersionArgs(version),
+					"--set", fmt.Sprintf("shutdown.budgetSeconds=%d", tc.budget),
+					"--set", fmt.Sprintf("shutdown.preStopSleepSeconds=%d", tc.preStop),
+					"--set", fmt.Sprintf("shutdown.gracePeriodSeconds=%d", tc.grace),
+				)...)
+				if !strings.Contains(stderr, tc.wantMessage) {
+					t.Errorf("helm template failed without the invariant message %q:\n%s", tc.wantMessage, stderr)
+				}
+			})
+		}
 	}
 }
 

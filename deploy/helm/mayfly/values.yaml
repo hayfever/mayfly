@@ -266,12 +266,16 @@ litellm:
 # The control-plane pod gets shutdown.preStopSleepSeconds as a preStop hook
 # before SIGTERM, so kube-proxy and Endpoints can drop the pod before
 # server.Shutdown closes the listener. The hook uses the native Sleep action,
-# which works with the distroless mayflyd image; 0 omits the hook.
+# which works with the distroless mayflyd image; 0 omits the hook. The hook
+# is rendered only on Kubernetes 1.30+, where Sleep is default-enabled. On
+# 1.27-1.29 the hook is skipped and endpoint drain relies on the grace
+# period.
 #
 # The pod gets shutdown.gracePeriodSeconds before SIGKILL to run the preStop
-# hook and the budget. Helm template fails when
-# budgetSeconds + preStopSleepSeconds is not less than gracePeriodSeconds. The
-# defaults leave 5 seconds for the process to exit after its own budget.
+# hook (when present) and the budget. Helm template fails when
+# budgetSeconds + preStopSleepSeconds is not less than gracePeriodSeconds,
+# on every Kubernetes version. The defaults leave 5 seconds for the process
+# to exit after its own budget.
 shutdown:
   budgetSeconds: 25
   gracePeriodSeconds: 35

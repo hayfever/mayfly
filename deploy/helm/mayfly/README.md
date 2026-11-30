@@ -4,7 +4,7 @@ Installs the Mayfly control plane and optionally a LiteLLM gateway.
 
 ## Prerequisites
 
-- Kubernetes 1.30+
+- Kubernetes 1.27+
 - A CNI that enforces NetworkPolicy
 - An agent image at `agentImage.repository:tag`
 - An existing Secret with `MAYFLY_API_TOKEN` and any webhook secrets
@@ -136,7 +136,7 @@ For Bedrock on EKS, annotate `litellm.serviceAccount.annotations` with your IRSA
 | `config.agents.allowed_images` | empty | Image allowlist for manifests |
 | `config.queue.backend` | `bbolt` | `memory`, `bbolt`, or `redis`; see [docs/configuration.md](../../../docs/configuration.md#queue) |
 | `shutdown.budgetSeconds` | `25` | Time the control plane takes to stop after SIGTERM, written to `server.shutdown_budget` |
-| `shutdown.preStopSleepSeconds` | `5` | preStop Sleep action before SIGTERM, so Endpoints and kube-proxy drop the pod first. `0` disables the hook |
+| `shutdown.preStopSleepSeconds` | `5` | preStop Sleep action before SIGTERM, so Endpoints and kube-proxy drop the pod first. Rendered only on Kubernetes 1.30+. `0` disables the hook |
 | `shutdown.gracePeriodSeconds` | `35` | `terminationGracePeriodSeconds`. Must exceed `budgetSeconds` plus `preStopSleepSeconds` |
 | `persistence.enabled` | true | Put `/var/lib/mayfly` (queue database, turn journal, session records, schedule watermark, skill cache, local artifacts) on a PersistentVolume; disabling loses accepted work, in-flight turns, and the session list across a control-plane restart |
 | `persistence.size` | `2Gi` | Volume size |
@@ -151,6 +151,6 @@ For Bedrock on EKS, annotate `litellm.serviceAccount.annotations` with your IRSA
 
 The control plane runs one replica. The live event thread is in memory; accepted work, the turn journal, session records, and artifacts are durable with `bbolt` plus persistence, or with `redis` for the queue. See [docs/deployment.md](../../../docs/deployment.md).
 
-The preStop hook uses the Kubernetes native Sleep action, so it works with the distroless `mayflyd` image, which has no shell or `sleep` binary. The Sleep action is enabled by default in Kubernetes 1.30 and later, which is why the chart requires 1.30+.
+The preStop hook uses the Kubernetes native Sleep action, so it works with the distroless `mayflyd` image, which has no shell or `sleep` binary. The chart requires Kubernetes 1.27+. The hook is rendered only on 1.30 or later, where the Sleep action is enabled by default. On 1.27-1.29 the hook is omitted and endpoint drain relies on the grace period.
 
 `values.schema.json` validates every value. `helm install` and `helm upgrade` reject a value that is not in the schema, an unknown value, and a value outside its allowed set. There is no replica count to set: the chart pins one replica, because the control plane keeps its state on one `ReadWriteOnce` volume.

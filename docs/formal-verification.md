@@ -1065,23 +1065,28 @@ rendered Deployment and ConfigMap.
 
 The check asserts these properties:
 
-- Default values render a `mayflyd` container with
-  `lifecycle.preStop.sleep.seconds` equal to `5`, and no `exec` or `httpGet`
-  preStop action. The native `Sleep` action is the only action that works with
-  the distroless image.
+- Against `--kube-version 1.30` and `1.34`, default values render a `mayflyd`
+  container with `lifecycle.preStop.sleep.seconds` equal to `5`, and no
+  `exec` or `httpGet` preStop action. The native `Sleep` action is the only
+  action that works with the distroless image.
+- Against `--kube-version 1.29` (and 1.27), the same defaults render no
+  `lifecycle` block. The chart floor stays Kubernetes 1.27+; the hook is
+  gated on 1.30+, where Sleep is default-enabled. On earlier versions
+  endpoint drain relies on the grace period.
 - `terminationGracePeriodSeconds` is `35` and the ConfigMap writes
   `server.shutdown_budget` as `25s`.
 - `shutdown.budgetSeconds` plus `shutdown.preStopSleepSeconds` is strictly
   less than `shutdown.gracePeriodSeconds` (`25 + 5 < 35`).
-- `shutdown.preStopSleepSeconds=0` renders no `lifecycle` block, keeps the
-  `35` second grace period, and keeps the `25s` budget.
-- A custom set with a `10` second hook, a `40` second grace period, and a `25`
-  second budget renders the hook and keeps the invariant.
-- `helm template` fails when the sum is not smaller than the grace period.
-  The negative cases are budget 25 with a 5 second hook and a 30 second grace
-  period (the pre-change defaults), and budget 30 or 35 with no hook and a 30
-  second grace period. Each case must produce the message that names all three
-  values.
+- `shutdown.preStopSleepSeconds=0` renders no `lifecycle` block even on
+  1.30+, keeps the `35` second grace period, and keeps the `25s` budget.
+- A custom set with a `10` second hook, a `40` second grace period, and a
+  `25` second budget renders the hook on 1.30+ and keeps the invariant.
+- `helm template` fails when the sum is not smaller than the grace period,
+  on every Kubernetes version, including 1.29 where the hook is omitted.
+  The negative cases are budget 25 with a 5 second hook and a 30 second
+  grace period (the pre-change defaults), and budget 30 or 35 with no hook
+  and a 30 second grace period. Each case must produce the message that
+  names all three values.
 - `values.schema.json` rejects a negative `preStopSleepSeconds`.
 
 Run it with:
