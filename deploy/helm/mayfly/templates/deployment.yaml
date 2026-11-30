@@ -85,6 +85,19 @@ spec:
             {{- end }}
           securityContext:
             {{- toYaml .Values.controlPlane.securityContext | nindent 12 }}
+          {{- if and (gt (int .Values.shutdown.preStopSleepSeconds) 0) (semverCompare ">=1.30-0" .Capabilities.KubeVersion.Version) }}
+          # Hold the container before SIGTERM so kube-proxy and Endpoints drop
+          # the pod before server.Shutdown closes the listener. The native Sleep
+          # action works with the distroless image, which has no shell or sleep
+          # binary. The hook is rendered only on Kubernetes 1.30+, where Sleep
+          # is default-enabled. On 1.27-1.29 it is omitted, and endpoint drain
+          # relies on the grace period. shutdown.preStopSleepSeconds=0 omits
+          # this block on every version.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ int .Values.shutdown.preStopSleepSeconds }}
+          {{- end }}
           resources:
             {{- toYaml .Values.controlPlane.resources | nindent 12 }}
           readinessProbe:

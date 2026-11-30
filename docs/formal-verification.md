@@ -15,6 +15,7 @@ job.
 | TLC with two sessions and three budget callers | `hack/tlc.sh --deep` | `tlc-deep` in verify.yml, nightly and on demand |
 | Every fuzz target | `hack/fuzz.sh` | `fuzz-nightly` in verify.yml |
 | Chart RBAC property check | `MAYFLY_REQUIRE_HELM=1 go test ./test/chart/...` | `chart` step of the `test` job in [ci.yml](../.github/workflows/ci.yml) |
+| Chart shutdown and preStop invariant | `MAYFLY_REQUIRE_HELM=1 go test ./test/chart/...` | `chart` job in [verify.yml](../.github/workflows/verify.yml); the `chart` step in ci.yml runs the same package |
 | k3d image-name matcher fixtures | `hack/test-k3d-images.sh` | `shell` job in [ci.yml](../.github/workflows/ci.yml) |
 | Workflow and image scan policy conformance | `go test ./test/imagepolicy` | `test` job in ci.yml (`make test`) |
 | Image scan exit codes with a fake trivy | `hack/test-image-scan.sh` | `shell` job in ci.yml |
@@ -1055,6 +1056,58 @@ The check does not prove that a cluster accepts the RBAC. It reads rendered
 manifests; it does not contact an API server and does not exercise the
 authorization decision. The e2e suite covers the cluster side when it creates
 a session. The check does not cover chart values that do not change RBAC.
+
+## Chart shutdown invariant check
+
+`test/chart/shutdown_test.go` checks the control-plane shutdown contract in
+the Helm chart. It runs `helm template` with the chart under test and reads the
+rendered Deployment and ConfigMap.
+
+The check asserts these properties:
+
+- Against `--kube-version 1.30` and `1.34`, default values render a `mayflyd`
+  container with `lifecycle.preStop.sleep.seconds` equal to `5`, and no
+  `exec` or `httpGet` preStop action. The native `Sleep` action is the only
+  action that works with the distroless image.
+- Against `--kube-version 1.29` (and 1.27), the same defaults render no
+  `lifecycle` block. The chart floor stays Kubernetes 1.27+; the hook is
+  gated on 1.30+, where Sleep is default-enabled. On earlier versions
+  endpoint drain relies on the grace period.
+- `terminationGracePeriodSeconds` is `35` and the ConfigMap writes
+  `server.shutdown_budget` as `25s`.
+- `shutdown.budgetSeconds` plus `shutdown.preStopSleepSeconds` is strictly
+  less than `shutdown.gracePeriodSeconds` (`25 + 5 < 35`).
+- `shutdown.preStopSleepSeconds=0` renders no `lifecycle` block even on
+  1.30+, keeps the `35` second grace period, and keeps the `25s` budget.
+- A custom set with a `10` second hook, a `40` second grace period, and a
+  `25` second budget renders the hook on 1.30+ and keeps the invariant.
+- `helm template` fails when the sum is not smaller than the grace period,
+  on every Kubernetes version, including 1.29 where the hook is omitted.
+  The negative cases are budget 25 with a 5 second hook and a 30 second
+  grace period (the pre-change defaults), and budget 30 or 35 with no hook
+  and a 30 second grace period. Each case must produce the message that
+  names all three values.
+- `values.schema.json` rejects a negative `preStopSleepSeconds`.
+
+Run it with:
+
+```bash
+MAYFLY_REQUIRE_HELM=1 go test ./test/chart/...
+```
+
+The test skips when `helm` is not on `PATH`, unless `MAYFLY_REQUIRE_HELM=1`
+makes the missing binary a failure. The `chart` job in verify.yml runs the same
+command. The `chart` step in ci.yml already runs the same package.
+
+The check does not verify that a live cluster drops the pod from Endpoints
+during the preStop sleep. It reads a rendered manifest. kube-proxy, Cilium, and
+the endpoints controller behavior during termination are outside the check. A
+live drain needs a cluster, which this check does not contact.
+
+`spec/tla` was left unchanged. `PodGracefulDelete` models the deletion of a
+session pod and its runtime handshake. The control-plane preStop hook is set
+by the chart and runs before SIGTERM reaches `mayflyd`, so the model does not
+cover it.
 
 ## Image import verification
 

@@ -83,6 +83,8 @@ config:
   version: 1
   server:
     public_url: "http://localhost:8080"
+    # Deprecated: use server.tokens. server.token_env still works through 1.x
+    # and is removed no earlier than 2.0.0.
     token_env: MAYFLY_API_TOKEN
     # Named API tokens with explicit scopes. A non-empty list replaces
     # token_env. Each token reads its secret from the variable named by
@@ -257,13 +259,27 @@ litellm:
       cpu: "1"
       memory: 1Gi
 
-# The control plane stops within shutdown.budgetSeconds of SIGTERM. The pod
-# gets shutdown.gracePeriodSeconds before SIGKILL, so the budget must be
-# smaller. The budget covers the HTTP drain, the queue worker drain, and the
-# session manager shutdown, in that order.
+# The control plane stops within shutdown.budgetSeconds of SIGTERM. The budget
+# covers the HTTP drain, the queue worker drain, and the session manager
+# shutdown, in that order.
+#
+# The control-plane pod gets shutdown.preStopSleepSeconds as a preStop hook
+# before SIGTERM, so kube-proxy and Endpoints can drop the pod before
+# server.Shutdown closes the listener. The hook uses the native Sleep action,
+# which works with the distroless mayflyd image; 0 omits the hook. The hook
+# is rendered only on Kubernetes 1.30+, where Sleep is default-enabled. On
+# 1.27-1.29 the hook is skipped and endpoint drain relies on the grace
+# period.
+#
+# The pod gets shutdown.gracePeriodSeconds before SIGKILL to run the preStop
+# hook (when present) and the budget. Helm template fails when
+# budgetSeconds + preStopSleepSeconds is not less than gracePeriodSeconds,
+# on every Kubernetes version. The defaults leave 5 seconds for the process
+# to exit after its own budget.
 shutdown:
   budgetSeconds: 25
-  gracePeriodSeconds: 30
+  gracePeriodSeconds: 35
+  preStopSleepSeconds: 5
 
 # The queue database, session records, the local artifact store, and the turn
 # journal live under /var/lib/mayfly. Persistence is on by default: without it
