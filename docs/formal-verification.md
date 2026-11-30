@@ -1109,6 +1109,49 @@ session pod and its runtime handshake. The control-plane preStop hook is set
 by the chart and runs before SIGTERM reaches `mayflyd`, so the model does not
 cover it.
 
+## Kustomize shutdown invariant check
+
+`test/k8s/shutdown_test.go` checks the same control-plane shutdown contract in
+the plain kustomize manifests under `deploy/k8s`. It runs `kubectl kustomize`
+and reads the built Deployment and the ConfigMap that holds `config.yaml`. The
+package is separate from `test/chart` so it does not require helm.
+
+The check asserts these properties:
+
+- `deploy/k8s/base` sets `terminationGracePeriodSeconds` to `35` and
+  `server.shutdown_budget` to `25s`, and renders no `lifecycle` block. The base
+  stays free of the hook so it works on Kubernetes 1.27+.
+- Base plus `deploy/k8s/components/prestop` keeps the `35` second grace period
+  and the `25s` budget, and adds `lifecycle.preStop.sleep.seconds: 5` to the
+  `mayflyd` container, with no `exec` and no `httpGet` action.
+- `deploy/k8s/overlays/local` keeps the grace period and the budget from base,
+  and includes no hook. `hack/k3d-up.sh` applies that overlay, so the hook stays
+  out of e2e pod-deletion timing.
+- The budget plus the preStop sleep is strictly less than the grace period
+  (`25 + 5 < 35`).
+- Kustomize has no `fail` equivalent for these values, so `checkShutdown`
+  enforces the invariant. The negative test builds base plus the component,
+  asserts that the shipped values pass, breaks one value, and requires an
+  error. The cases are a 30 second grace period, an `exec` preStop action, and
+  a `30s` budget.
+
+Run it with:
+
+```bash
+MAYFLY_REQUIRE_KUSTOMIZE=1 go test ./test/k8s/...
+```
+
+The test skips when `kubectl` is not on `PATH`, unless
+`MAYFLY_REQUIRE_KUSTOMIZE=1` makes the missing binary a failure. The `chart`
+job in verify.yml runs the same command after the chart tests. The runner image
+supplies `kubectl` with built-in kustomize, so the job pins no extra setup
+action.
+
+The check reads built manifests and does not observe a live endpoint drain.
+kube-proxy, the endpoints controller, and the `Sleep` action on a real API
+server are outside it. `spec/tla` is unchanged: `PodGracefulDelete` models
+session-pod deletion, not the control-plane preStop hook.
+
 ## Image import verification
 
 `hack/lib/k3d-images.sh` holds the import and verification that `hack/e2e.sh`

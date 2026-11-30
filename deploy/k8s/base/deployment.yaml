@@ -19,6 +19,13 @@ spec:
         app.kubernetes.io/component: control-plane
     spec:
       serviceAccountName: mayflyd
+      # The stop sequence runs inside this period: any preStop hook, then
+      # server.shutdown_budget (25s) after SIGTERM, then the process exit
+      # margin. The optional components/prestop hook adds 5s of preStop
+      # sleep, so 25 + 5 leaves 5s for the process to exit before SIGKILL.
+      # The base manifest omits the hook because the native Sleep action
+      # needs Kubernetes 1.30+.
+      terminationGracePeriodSeconds: 35
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

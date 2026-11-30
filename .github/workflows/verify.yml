@@ -9,8 +9,9 @@ name: verify
 #                 for a pull request.
 #   fuzz-nightly  every native Go fuzz target, nightly and on demand, because
 #                 fuzzing for a minute on a PR is not worth the minutes.
-#   chart         the Helm chart property tests (RBAC and shutdown), on pull
-#                 requests and pushes that touch the chart.
+#   chart         the Helm chart property tests (RBAC and shutdown) and the
+#                 kustomize shutdown property tests, on pull requests and
+#                 pushes that touch the chart or the plain manifests.
 #
 # The model runs in hack/tlc.sh; the targets in hack/fuzz.sh.
 
@@ -42,7 +43,9 @@ on:
       - "internal/sources/**"
       - "hack/tlc.sh"
       - "deploy/helm/**"
+      - "deploy/k8s/**"
       - "test/chart/**"
+      - "test/k8s/**"
       - "docs/formal-verification.md"
       - ".github/workflows/verify.yml"
   pull_request:
@@ -72,7 +75,9 @@ on:
       - "internal/sources/**"
       - "hack/tlc.sh"
       - "deploy/helm/**"
+      - "deploy/k8s/**"
       - "test/chart/**"
+      - "test/k8s/**"
       - "docs/formal-verification.md"
       - ".github/workflows/verify.yml"
   schedule:
@@ -125,6 +130,11 @@ jobs:
           version: v3.22.1
       - name: chart
         run: MAYFLY_REQUIRE_HELM=1 go test ./test/chart/...
+      - name: kustomize
+        # ubuntu-latest images ship kubectl with built-in kustomize, so this
+        # step pins no setup action. MAYFLY_REQUIRE_KUSTOMIZE=1 makes a
+        # missing kubectl a failure instead of a skip.
+        run: MAYFLY_REQUIRE_KUSTOMIZE=1 go test ./test/k8s/...
 
   tlc-deep:
     name: tlc-deep

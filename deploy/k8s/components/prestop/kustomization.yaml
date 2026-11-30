@@ -1,0 +1,45 @@
+# Optional control-plane preStop drain hook for the plain kustomize manifests.
+#
+# Add the component from an overlay:
+#
+#   components:
+#     - ../../components/prestop   # path adjusted to the overlay
+#
+# The hook holds the mayflyd container for 5 seconds before Kubernetes sends
+# SIGTERM, so kube-proxy and the endpoints controller drop the pod before
+# server.Shutdown closes the listener.
+#
+# The hook uses the native Sleep action, not an exec command. The mayflyd
+# image is distroless and has no shell or sleep binary, so an exec hook would
+# fail at termination time.
+#
+# Kubernetes 1.30 or later only. Sleep is alpha and off by default in 1.29,
+# beta and default-enabled in 1.30. A 1.27-1.29 API server rejects this
+# manifest. On those versions leave the component out and rely on the 35
+# second termination grace period in the base Deployment.
+#
+# The base ConfigMap sets server.shutdown_budget to 25s. The budget plus this
+# 5 second sleep must stay strictly inside the 35 second grace period, which
+# leaves 5 seconds for the process to exit before SIGKILL.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: mayflyd
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: mayflyd
+      spec:
+        template:
+          spec:
+            containers:
+              - name: mayflyd
+                lifecycle:
+                  preStop:
+                    sleep:
+                      seconds: 5
