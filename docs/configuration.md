@@ -19,7 +19,7 @@ Set `version: 1` in every file. A file without the key is read as version 1, and
 | `addr` | `:8080` | HTTP listen address |
 | `public_url` | `http://localhost:8080` | URL used in session links and WebSocket URLs |
 | `internal_url` | `public_url` | URL that session pods use to reach the control plane; use a cluster Service URL in Kubernetes |
-| `token_env` | `MAYFLY_API_TOKEN` | Environment variable holding the single admin token. Used only when `tokens` is empty. If no token resolves, `mayflyd` exits with code 2. The secret must be at least 32 characters |
+| `token_env` | `MAYFLY_API_TOKEN` | Environment variable holding the single admin token. Used only when `tokens` is empty. If no token resolves, `mayflyd` exits with code 2. The secret must be at least 32 characters. **Deprecated:** use `tokens`. `token_env` still works through 1.x, the control plane logs one warning when it supplies the token, and removal waits for 2.0.0 at the earliest |
 | `tokens` | `[]` | Named API tokens with explicit scopes. A non-empty list replaces `token_env`. See [security.md](security.md#api-authentication) |
 | `tokens[].name` | — | Token name. Unique. The name appears in the audit log, never the secret |
 | `tokens[].scopes` | — | At least one of `admin`, `sessions:read`, `sessions:write`, `queue:read`, `queue:write`, `schedules:read`, `schedules:write`. `admin` grants every scope |
@@ -34,6 +34,14 @@ Set `version: 1` in every file. A file without the key is read as version 1, and
 | `metrics.enabled` | `true` | Serve the Prometheus endpoint. See [observability.md](observability.md) for every metric |
 | `metrics.address` | empty | Serve `/metrics` on a listener of its own, such as `:9090`. Empty serves it on `addr`. Must differ from `addr` |
 | `metrics.require_auth` | `true` on `addr`, `false` on a separate address | Require a token with the `admin` scope for `/metrics` |
+
+`server.token_env` is deprecated since 1.0.0. It still works: when
+`server.tokens` is empty, it supplies one admin token named `default`. Use
+`server.tokens` for new and migrated deployments, because each named token has
+its own scopes, `secret_env`, and optional `expires_at`. The control plane logs
+one warning at startup while `token_env` supplies the token. Removal waits for
+2.0.0 at the earliest. See [deprecation.md](deprecation.md) and
+[security.md](security.md#api-authentication).
 
 ## sessions
 
@@ -430,7 +438,7 @@ Signature behavior:
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `MAYFLY_API_TOKEN` | control plane, CLI | Default `server.token_env`: one admin-scoped token named `default`. The CLI sends it as the bearer token |
+| `MAYFLY_API_TOKEN` | control plane, CLI | Default `server.token_env`: one admin-scoped token named `default`. The source key is deprecated in favor of `server.tokens` and still works through 1.x. The CLI sends it as the bearer token |
 | `MAYFLY_URL` | CLI | Control-plane URL. Default `http://localhost:8080` |
 | `MAYFLY_CONFIG` | control plane, runtime, harness | Default config path: `config.yaml` for `mayflyd`, the session config for the runtime |
 | `MAYFLY_LOG_LEVEL` | control plane, runtime | `debug`, `info`, `warn`, `error` |

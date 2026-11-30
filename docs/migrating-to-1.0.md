@@ -103,6 +103,15 @@ A shorter value stops startup with an error that names the config key and
 environment variable. Run `mayflyd --config <path>` once to check before you
 deploy.
 
+## `server.token_env`
+
+`server.token_env` is deprecated in 1.0.0. It still works for the rest of 1.x:
+when `server.tokens` is empty, it supplies one admin token named `default`.
+The control plane logs one warning at startup while it supplies the token.
+Move the secret to a named token under `server.tokens` when convenient.
+Removal waits for 2.0.0 at the earliest. See
+[deprecation.md](deprecation.md).
+
 ## Session memory and request bodies
 
 The inbox of unread human messages now has its own byte budget.

@@ -81,8 +81,9 @@ A token acts on every session its scopes reach. There is no user identity.
 | Workspace and artifacts | `sessions:read` downloads any bundle. `sessions:write` plus a ticket joins any session and can drive its workspace. | Scopes apply across sessions; there is no per-session ACL. **Accepted** for a single tenant. |
 | Control-plane state | `queue:read` returns a job prompt on a single lookup. `queue:write` retries or deletes dead jobs. `schedules:write` starts a schedule. | Scope, not identity, decides access. |
 
-- The `admin` scope grants every scope. The legacy `server.token_env` token is
-  admin. Prefer named tokens with narrow scopes and `expires_at`.
+- The `admin` scope grants every scope. The `server.token_env` token is admin.
+  That key is deprecated in 1.0.0 and still works through 1.x. Prefer named
+  tokens with narrow scopes and `expires_at`.
 - The web UI exchanges the token for an `HttpOnly`, `SameSite=Strict` session
   cookie, so page script cannot read the token or the session id. A mutating
   cookie request must echo the CSRF cookie and pass the Origin check. An XSS
@@ -270,7 +271,7 @@ server:
 
 The control plane reads each secret from `secret_env` at startup. A missing variable stops startup. `expires_at` is optional, and an expired token is refused.
 
-When `server.tokens` is empty, the control plane uses `server.token_env` (`MAYFLY_API_TOKEN` by default) as one token named `default` with the `admin` scope. A non-empty `server.tokens` replaces that token. Do not configure both and expect two credentials.
+When `server.tokens` is empty, the control plane uses the deprecated `server.token_env` (`MAYFLY_API_TOKEN` by default) as one token named `default` with the `admin` scope. The key still works through 1.x and is removed no earlier than 2.0.0, so migrate to `server.tokens` for a named token with narrow scopes. A non-empty `server.tokens` replaces that token. Do not configure both and expect two credentials.
 
 Each route requires one scope. The `admin` scope grants every scope.
 
@@ -360,7 +361,7 @@ A verified webhook becomes one queued job and is answered immediately. Replay pr
 
 - Single tenant. There is no user identity or per-user authorization. Tokens carry scopes, not users. The tool gateway logs one record per non-built-in tool call, without arguments or results. Built-in tool calls are not audited.
 - No TLS termination or authentication proxy. Put Mayfly behind an ingress with OIDC/SSO and TLS.
-- The token from `server.token_env` has the admin scope. Prefer named tokens with narrow scopes, rotate each secret, and mount the secrets from a Secret.
+- The token from `server.token_env` has the admin scope. That key is deprecated in 1.0.0 and still works through 1.x. Prefer named tokens with narrow scopes, rotate each secret, and mount the secrets from a Secret.
 - A finished session's record leaves the session list after `sessions.retention` (`30m` by default). With `sessions.records.backend: bbolt` the record and the artifact index survive a restart; with `memory` they do not. The live event thread is in memory and is not restored after a restart, except the last journaled turn of a session that is adopted. The journal keeps the completed steps of every turn of an active session for resume and is deleted when the session finalizes; the artifact bundle is the durable history.
 - No image signature verification, admission policy, or runtime sandbox beyond the Kubernetes security context.
 - No per-session egress allowlist beyond the configured static CIDRs and the control plane. Service plugins get their own NetworkPolicy, which also matches CIDRs only.

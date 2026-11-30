@@ -856,8 +856,9 @@ components:
         `rate_limited` and a `Retry-After` header.
 
         Tokens come from `server.tokens` in the control-plane configuration,
-        or from `server.token_env` as one token named `default` with the
-        admin scope. That variable is `MAYFLY_API_TOKEN` by default.
+        or from the deprecated `server.token_env` as one token named `default`
+        with the admin scope. That key still works through 1.x. The variable
+        is `MAYFLY_API_TOKEN` by default.
 
         The web UI session cookie (`cookieAuth`) is accepted in place of this
         header on every `/api/v1` operation. When both are present, the Bearer
@@ -1022,9 +1023,9 @@ components:
         token:
           type: string
           description: >
-            The secret of a token from `server.tokens` or `server.token_env`.
-            An unknown or expired token returns `401 unauthenticated` and sets
-            no cookie.
+            The secret of a token from `server.tokens`, or from the
+            deprecated `server.token_env` key. An unknown or expired token
+            returns `401 unauthenticated` and sets no cookie.
     WebSession:
       type: object
       required: [name, scopes, expires_at]

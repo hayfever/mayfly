@@ -62,4 +62,5 @@ Do not add a removal date that a later release cannot honor. The only fixed date
 
 | Element | Deprecated in | Replacement | Removal |
 |---|---|---|---|
+| `server.token_env` | 1.0.0 | `server.tokens`. The control plane logs one warning when `token_env` supplies the token | 2.0.0 at the earliest |
 | `MAYFLY_TOKEN` CLI environment variable | 0.2.0 | `MAYFLY_API_TOKEN`. The CLI prints one warning when it reads the alias | 2.0.0 at the earliest |

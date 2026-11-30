@@ -8,7 +8,7 @@ Routine operations for one Mayfly control plane. The examples use release `mayfl
 - The state volume at `/var/lib/mayfly` holds the queue database, the session record database, the turn journal, the schedule watermark, local artifact bundles, and the verified skill archive cache. It is the only durable state on the control-plane side.
 - Session pods keep their own workspace claims. They survive a control-plane restart and a control-plane upgrade.
 - The control plane reads its configuration and the token secrets at startup. A change to either needs a pod restart.
-- Export a named API token for the commands below as `MAYFLY_API_TOKEN`. The commands need `sessions:read`, `sessions:write`, `queue:read`, and `queue:write`. The `admin` scope covers all four. The legacy token from `server.token_env` is named `default` and has the `admin` scope.
+- Export a named API token for the commands below as `MAYFLY_API_TOKEN`. The commands need `sessions:read`, `sessions:write`, `queue:read`, and `queue:write`. The `admin` scope covers all four. The deprecated `server.token_env` token is named `default` and has the `admin` scope. That key still works through 1.x; use `server.tokens` for a named token.
 
 ## Upgrade
 
@@ -126,7 +126,7 @@ A bbolt file from a newer build can fail the layout check of an older build. Res
 
 ## Rotate an API token
 
-Named tokens are configured under `server.tokens`, and each token reads its secret from the environment variable that `secret_env` names. The Helm chart loads those variables from the Secret that `controlPlane.tokensSecret` names. The legacy token from `server.token_env` is one token named `default` with the `admin` scope, and the chart reads it from `existingSecret`.
+Named tokens are configured under `server.tokens`, and each token reads its secret from the environment variable that `secret_env` names. The Helm chart loads those variables from the Secret that `controlPlane.tokensSecret` names. The deprecated `server.token_env` token is one token named `default` with the `admin` scope, and the chart reads it from `existingSecret`. That key still works through 1.x and is removed no earlier than 2.0.0.
 
 1. Generate a new value and write it to the Secret key for the token. This example rotates a token named `ci` whose `secret_env` is `MAYFLY_CI_TOKEN`. Use the key that your `server.tokens` entry names:
 
@@ -136,7 +136,7 @@ kubectl -n mayfly patch secret mayfly-tokens --type merge \
   -p "{\"stringData\":{\"MAYFLY_CI_TOKEN\":\"${NEW_TOKEN}\"}}"
 ```
 
-For the legacy default token, patch the key in `existingSecret` that `server.token_env` names. The default key is `MAYFLY_API_TOKEN`.
+For the deprecated default token, patch the key in `existingSecret` that `server.token_env` names. The default key is `MAYFLY_API_TOKEN`.
 
 2. Restart the control plane, then check the new and old values:
 

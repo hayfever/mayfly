@@ -4,6 +4,10 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ## [Unreleased]
 
+### Deprecated
+
+- `server.token_env` is deprecated in favor of `server.tokens`, which names each token with its scopes, `secret_env`, and optional `expires_at`. The key still works for the rest of 1.x: when `server.tokens` is empty it supplies one admin token named `default`, and the control plane logs one warning at startup while it supplies the token. Removal waits for 2.0.0 at the earliest (#99).
+
 ### Fixed
 
 - `recoverPanics` re-panics `http.ErrAbortHandler` and writes no error body once a handler has committed a response, including a 101 Switching Protocols status written without a hijack. A deliberate abort or a mid-stream panic no longer appends a 500 to a partial body, while a panic before any write still returns the existing JSON or plain `/internal/` 500. The panic log records `headers_sent` (#103).
