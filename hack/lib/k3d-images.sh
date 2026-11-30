@@ -73,7 +73,9 @@ k3d_node_image_report() {
 # Attempt 1 imports every image. A later attempt imports only the images that
 # are still missing on at least one node. There are three attempts in total,
 # with 1s and 2s backoff. A successful import exit is not sufficient; the
-# crictl inventory on every node decides. On the last failure, print
+# crictl inventory on every node decides. A node that cannot answer crictl,
+# for example because its container is restarting, is retried after a short
+# wait instead of failing the import. On the last failure, print
 # `image X missing on node Y` for every missing pair and the per-node image
 # table, then return nonzero.
 k3d_import_images() {
@@ -82,7 +84,7 @@ k3d_import_images() {
   local -a pending=("$@")
   local -a nodes=() missing=()
   local attempt backoff image node json rc tool
-  local missing_seen missing_pairs
+  local missing_seen missing_pairs inventory_failed
 
   if ((${#pending[@]} == 0)); then
     printf 'k3d images: no images requested\n' >&2
@@ -119,16 +121,20 @@ k3d_import_images() {
     missing=()
     missing_seen=" "
     missing_pairs=""
+    inventory_failed=0
     for node in "${nodes[@]}"; do
       if ! json="$(docker exec "$node" crictl images -o json 2>&1)"; then
-        printf 'k3d images: cannot list images on node %s: %s\n' "$node" "$json" >&2
-        return 1
+        printf 'k3d images: cannot list images on node %s (attempt %d/3): %s\n' \
+          "$node" "$attempt" "$json" >&2
+        inventory_failed=1
+        break
       fi
       for image in "${pending[@]}"; do
         rc=0
         k3d_image_present "$image" "$json" || rc=$?
         if ((rc == 2)); then
-          return 1
+          inventory_failed=1
+          break 2
         fi
         if ((rc == 0)); then
           continue
@@ -144,6 +150,21 @@ k3d_import_images() {
         esac
       done
     done
+
+    # A node that cannot answer crictl, for example because its container is
+    # restarting after an interrupted import, is a transient condition. Wait
+    # briefly for it and retry the import, but never past the third attempt.
+    if ((inventory_failed)); then
+      if ((attempt == 3)); then
+        k3d_node_image_report "$cluster" >&2 || true
+        printf 'k3d images: could not read the node image inventory after 3 attempt(s)\n' >&2
+        return 1
+      fi
+      printf 'k3d images: node inventory failed on attempt %d/3; waiting for the node before the retry\n' \
+        "$attempt" >&2
+      sleep 2
+      continue
+    fi
 
     if ((${#missing[@]} == 0)); then
       printf 'k3d images: all requested images present on %d node(s)\n' \

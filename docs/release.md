@@ -30,7 +30,7 @@ Every `v*` tag runs the `gate` job before any other job, release candidates incl
 - A successful `ci` workflow run for the commit.
 - A successful `e2e-stability` workflow run with `runs=20` for the same commit.
 
-The gate reads the commit's workflow history from the GitHub API. It derives the `runs` value from the e2e job names, `e2e (1/bbolt)` to `e2e (20/redis)`, because the workflow-run API does not return the dispatch inputs. A successful rerun attempt counts on its own: when attempt 1 failed on an infrastructure glitch and attempt 2 passed, the commit is gated. That applies to both `ci` and `e2e-stability`, including a green attempt that a later rerun replaced.
+The gate reads the commit's workflow history from the GitHub API. It derives the `runs` value from the e2e job names, `e2e (1/bbolt)` to `e2e (20/redis)`, because the workflow-run API does not return the dispatch inputs. A successful rerun attempt counts on its own: when attempt 1 failed on an infrastructure glitch and attempt 2 passed, the commit is gated. That applies to both `ci` and `e2e-stability`, including a green attempt that a later rerun replaced. Record every infrastructure rerun on issue #112 with the run URL, the job name, and why it was treated as infrastructure; [testing.md](testing.md#reruns) gives the rule.
 
 The gate selects the two workflows differently:
 

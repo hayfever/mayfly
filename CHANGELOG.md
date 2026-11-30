@@ -4,6 +4,18 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ## [Unreleased]
 
+### Added
+
+- `test/ci` parses every workflow and fails when an e2e job or the `make e2e` step loses its timeout, when the job timeout is not greater than the step timeout, or when the diagnostics collect and upload steps are not cancel-safe. The `e2e-policy` job in verify.yml runs the check with the import retry fixtures (#112).
+
+### Changed
+
+- The e2e `make e2e` step has a 35-minute timeout in e2e.yml and e2e-stability.yml, and the upgrade `make e2e-up` and `make e2e-test` steps have 15 minutes. The 45-minute job timeout stays, so the diagnostics collect and upload run with `if: always()` after a step timeout or a cancellation instead of leaving no artifact (#112).
+
+### Fixed
+
+- `k3d_import_images` waits for a node that cannot answer `crictl`, for example a node whose container is restarting, and retries the import instead of returning at once. The three-attempt bound is unchanged; a persistent failure still prints the missing image and node and exits nonzero (#112).
+
 ## [1.0.0-rc.5] - 2026-11-29
 
 ### Added

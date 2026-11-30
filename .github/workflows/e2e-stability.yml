@@ -113,6 +113,7 @@ jobs:
           echo "06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0  /tmp/k3d" | sha256sum -c -
           sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
       - name: e2e
+        timeout-minutes: 35
         env:
           E2E_QUEUE: ${{ matrix.queue }}
           E2E_ARTIFACTS: ${{ runner.temp }}/e2e
@@ -127,8 +128,20 @@ jobs:
           mkdir -p "${{ runner.temp }}/result"
           printf '{"run":%s,"queue":"%s","result":"%s"}\n' "$RUN" "$QUEUE" "$RESULT" \
             >"${{ runner.temp }}/result/run-${RUN}-${QUEUE}.json"
+      # Best effort: the e2e step timeout or a cancellation can kill the
+      # suite before it writes its own diagnostics, so gather them here too.
+      - name: collect diagnostics
+        if: always()
+        env:
+          E2E_ARTIFACTS: ${{ runner.temp }}/e2e
+        run: |
+          mkdir -p "$E2E_ARTIFACTS"
+          kubectl --context k3d-mayfly-e2e -n mayfly-e2e get pods -o wide >"$E2E_ARTIFACTS/pods.txt" 2>&1 || true
+          kubectl --context k3d-mayfly-e2e -n mayfly-e2e get events --sort-by=.lastTimestamp >"$E2E_ARTIFACTS/events.txt" 2>&1 || true
+          kubectl --context k3d-mayfly-e2e -n mayfly-e2e logs deployment/mayfly --all-containers --tail=-1 >"$E2E_ARTIFACTS/mayflyd.log" 2>&1 || true
+          kubectl --context k3d-mayfly-e2e get all,secrets,configmaps,pvc -A -o wide >"$E2E_ARTIFACTS/resources.txt" 2>&1 || true
       - name: upload diagnostics
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-stability-${{ matrix.run }}-${{ matrix.queue }}
@@ -225,6 +238,9 @@ jobs:
             echo
             echo "| run | queue | result |"
             echo "| ---: | --- | --- |"
+            # Artifact names are result/run-<n>-<queue>.json; no other name is
+            # possible, so ls is safe here and keeps the version sort.
+            # shellcheck disable=SC2012
             for file in $(ls result/run-*.json 2>/dev/null | sort -V); do
               jq -r '. as $r | "| \($r.run) | \($r.queue) | " +
                 (if $r.result == "success" then "pass" else "fail" end) + " |"' "$file"
@@ -244,6 +260,7 @@ jobs:
           fi
           # A run that did not upload its own result is a run the gate cannot
           # vouch for, even when the e2e job reports success.
+          # shellcheck disable=SC2012
           recorded=$(ls result/run-*.json 2>/dev/null | wc -l)
           if [[ "$recorded" -ne "${RUNS}" ]]; then
             echo "recorded ${recorded} of ${RUNS} e2e runs" >&2

@@ -12,6 +12,9 @@ name: verify
 #   chart         the Helm chart property tests (RBAC and shutdown) and the
 #                 kustomize shutdown property tests, on pull requests and
 #                 pushes that touch the chart or the plain manifests.
+#   e2e-policy    the e2e timeout and cancel-safe diagnostics checks, and the
+#                 k3d image import retry fixtures, whenever a workflow, the
+#                 helper, or the checks change.
 #
 # The model runs in hack/tlc.sh; the targets in hack/fuzz.sh.
 
@@ -46,6 +49,10 @@ on:
       - "deploy/k8s/**"
       - "test/chart/**"
       - "test/k8s/**"
+      - "test/ci/**"
+      - "hack/lib/k3d-images.sh"
+      - "hack/test-k3d-images.sh"
+      - ".github/workflows/**"
       - "docs/formal-verification.md"
       - ".github/workflows/verify.yml"
   pull_request:
@@ -78,6 +85,10 @@ on:
       - "deploy/k8s/**"
       - "test/chart/**"
       - "test/k8s/**"
+      - "test/ci/**"
+      - "hack/lib/k3d-images.sh"
+      - "hack/test-k3d-images.sh"
+      - ".github/workflows/**"
       - "docs/formal-verification.md"
       - ".github/workflows/verify.yml"
   schedule:
@@ -135,6 +146,20 @@ jobs:
         # step pins no setup action. MAYFLY_REQUIRE_KUSTOMIZE=1 makes a
         # missing kubectl a failure instead of a skip.
         run: MAYFLY_REQUIRE_KUSTOMIZE=1 go test ./test/k8s/...
+
+  e2e-policy:
+    name: e2e policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+      - name: e2e timeouts and diagnostics
+        run: go test ./test/ci/...
+      - name: k3d import retry fixtures
+        run: make test-k3d-images
 
   tlc-deep:
     name: tlc-deep
