@@ -4,6 +4,15 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ## [Unreleased]
 
+### Added
+
+- The control-plane Deployment renders a `lifecycle.preStop` hook with the native Kubernetes `Sleep` action, so Endpoints and kube-proxy drop the pod before `server.Shutdown` closes the listener. `shutdown.preStopSleepSeconds` (default `5`) sets the duration, and `0` omits the hook. `test/chart/shutdown_test.go` asserts the hook and the shutdown invariant, and the `chart` job in verify.yml runs it (#98).
+
+### Changed
+
+- The chart default `shutdown.gracePeriodSeconds` is `35`, so `shutdown.budgetSeconds` plus `shutdown.preStopSleepSeconds` fits inside the grace period with a 5-second exit margin. `helm template` now fails when the sum is not smaller than the grace period, with a message that names all three values (#98).
+- The chart requires Kubernetes 1.30 or later, because the preStop `Sleep` action is enabled by default from 1.30. `Chart.yaml` `kubeVersion` and the chart README state the new floor (#98).
+
 ### Deprecated
 
 - `server.token_env` is deprecated in favor of `server.tokens`, which names each token with its scopes, `secret_env`, and optional `expires_at`. The key still works for the rest of 1.x: when `server.tokens` is empty it supplies one admin token named `default`, and the control plane logs one warning at startup while it supplies the token. Removal waits for 2.0.0 at the earliest (#99).

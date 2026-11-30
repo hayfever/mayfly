@@ -1,8 +1,9 @@
 {{- $config := deepCopy .Values.config -}}
 {{- $fullname := include "mayfly.fullname" . -}}
 {{- $litellmName := include "mayfly.litellmName" . -}}
-{{- if ge (int .Values.shutdown.budgetSeconds) (int .Values.shutdown.gracePeriodSeconds) -}}
-{{- fail "shutdown.budgetSeconds must be less than shutdown.gracePeriodSeconds" -}}
+{{- $shutdownSeconds := int (add (int .Values.shutdown.budgetSeconds) (int .Values.shutdown.preStopSleepSeconds)) -}}
+{{- if ge $shutdownSeconds (int .Values.shutdown.gracePeriodSeconds) -}}
+{{- fail (printf "shutdown.budgetSeconds (%d) plus shutdown.preStopSleepSeconds (%d) must be less than shutdown.gracePeriodSeconds (%d)" (int .Values.shutdown.budgetSeconds) (int .Values.shutdown.preStopSleepSeconds) (int .Values.shutdown.gracePeriodSeconds)) -}}
 {{- end -}}
 {{- $_ := set $config.server "addr" (printf ":%v" .Values.service.port) -}}
 {{- $_ := set $config.server "shutdown_budget" (printf "%ds" (int .Values.shutdown.budgetSeconds)) -}}

@@ -1,6 +1,6 @@
 name: verify
 
-# Formal verification of the session lifecycle. Two jobs:
+# Formal verification of the session lifecycle.
 #
 #   tlc           TLC on spec/tla for pull requests and pushes that touch the
 #                 protocol, the journal, the gateway, or the model itself.
@@ -9,6 +9,8 @@ name: verify
 #                 for a pull request.
 #   fuzz-nightly  every native Go fuzz target, nightly and on demand, because
 #                 fuzzing for a minute on a PR is not worth the minutes.
+#   chart         the Helm chart property tests (RBAC and shutdown), on pull
+#                 requests and pushes that touch the chart.
 #
 # The model runs in hack/tlc.sh; the targets in hack/fuzz.sh.
 
@@ -39,6 +41,9 @@ on:
       - "internal/workflow/**"
       - "internal/sources/**"
       - "hack/tlc.sh"
+      - "deploy/helm/**"
+      - "test/chart/**"
+      - "docs/formal-verification.md"
       - ".github/workflows/verify.yml"
   pull_request:
     paths:
@@ -66,6 +71,9 @@ on:
       - "internal/workflow/**"
       - "internal/sources/**"
       - "hack/tlc.sh"
+      - "deploy/helm/**"
+      - "test/chart/**"
+      - "docs/formal-verification.md"
       - ".github/workflows/verify.yml"
   schedule:
     # Daily at 04:17 UTC; e2e-stability runs on Sunday at 06:00.
@@ -101,6 +109,22 @@ jobs:
         env:
           TLA_CACHE_DIR: ${{ runner.temp }}/tla
         run: hack/tlc.sh
+
+  chart:
+    name: chart
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.22.1
+      - name: chart
+        run: MAYFLY_REQUIRE_HELM=1 go test ./test/chart/...
 
   tlc-deep:
     name: tlc-deep

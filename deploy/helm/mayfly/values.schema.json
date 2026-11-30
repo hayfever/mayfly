@@ -691,10 +691,15 @@
     "shutdown": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The control plane stops within budgetSeconds of SIGTERM, which must be less than gracePeriodSeconds.",
+      "description": "The control plane stops within budgetSeconds of SIGTERM. The pod sleeps preStopSleepSeconds before SIGTERM. budgetSeconds plus preStopSleepSeconds must be less than gracePeriodSeconds.",
       "properties": {
         "budgetSeconds": { "type": "integer", "minimum": 3 },
-        "gracePeriodSeconds": { "type": "integer", "minimum": 4 }
+        "gracePeriodSeconds": { "type": "integer", "minimum": 4 },
+        "preStopSleepSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "preStop Sleep action before SIGTERM. 0 omits the hook."
+        }
       }
     },
     "persistence": {

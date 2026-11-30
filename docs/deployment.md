@@ -299,9 +299,13 @@ The turn journal (`journal.bbolt.path`, default `/var/lib/mayfly/journal.db`) sh
 
 A SIGTERM starts one stop sequence with a single budget, `server.shutdown_budget` (default `25s`). The budget splits into the HTTP listener drain, the queue worker drain, and the session manager shutdown, at 20, 40, and 40 percent in that order. Each stage gets its own deadline inside the budget, so a slow drain cannot leave the session manager with an expired context.
 
-The pod gets `terminationGracePeriodSeconds` before SIGKILL. The chart templates that value from `shutdown.gracePeriodSeconds` (default `30`) and writes `shutdown.budgetSeconds` (default `25`) into `server.shutdown_budget`. `helm template` fails when the budget is not smaller than the grace period. Keep a few seconds of margin: the process needs time to exit after its own budget ends.
+A SIGTERM does not remove the pod from Endpoints at the same instant. kube-proxy and the endpoints controller need a moment to drop the pod, so a process that closes its listener immediately can refuse a connection that the Service still routes to it. The chart adds a preStop hook that sleeps `shutdown.preStopSleepSeconds` (default `5`) before Kubernetes sends SIGTERM.
 
-With your own manifest, set both values. A budget that reaches the grace period loses the last stage to SIGKILL.
+The hook uses the native Kubernetes `Sleep` action, not an exec command. The `mayflyd` image is distroless and has no shell or `sleep` binary, so an exec hook would fail at termination time. The `Sleep` action is enabled by default in Kubernetes 1.30 and later, which is why the chart requires Kubernetes 1.30 or later. Set `shutdown.preStopSleepSeconds` to `0` to disable the hook; the chart then renders no lifecycle block.
+
+The pod gets `terminationGracePeriodSeconds` before SIGKILL. The chart templates that value from `shutdown.gracePeriodSeconds` (default `35`) and writes `shutdown.budgetSeconds` (default `25`) into `server.shutdown_budget`. The preStop sleep and the stop budget share the grace period, so `helm template` fails when `budgetSeconds` plus `preStopSleepSeconds` is not smaller than `gracePeriodSeconds`. The defaults leave 5 seconds for the process to exit after its own budget ends.
+
+With your own manifest, set all three values. A budget plus sleep that reaches the grace period loses the last stage to SIGKILL.
 
 ## Operating notes
 

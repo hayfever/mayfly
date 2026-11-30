@@ -85,6 +85,16 @@ spec:
             {{- end }}
           securityContext:
             {{- toYaml .Values.controlPlane.securityContext | nindent 12 }}
+          {{- if gt (int .Values.shutdown.preStopSleepSeconds) 0 }}
+          # Hold the container before SIGTERM so kube-proxy and Endpoints drop
+          # the pod before server.Shutdown closes the listener. The native Sleep
+          # action works with the distroless image, which has no shell or sleep
+          # binary. shutdown.preStopSleepSeconds=0 omits this block.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ int .Values.shutdown.preStopSleepSeconds }}
+          {{- end }}
           resources:
             {{- toYaml .Values.controlPlane.resources | nindent 12 }}
           readinessProbe:
