@@ -45,7 +45,7 @@ Set `config.server.public_url=http://localhost:8080` when using port-forward. In
 
 ## Named API tokens
 
-Set `config.server.tokens` to replace the single token from `MAYFLY_API_TOKEN` with scoped tokens. Put each `secret_env` variable in one Secret, and name that Secret in `controlPlane.tokensSecret`:
+Set `config.server.tokens` to replace the single token from `config.server.token_env` (default `MAYFLY_API_TOKEN`) with scoped tokens. `token_env` is deprecated: use `server.tokens`. It still works through 1.x and is removed no earlier than 2.0.0. Put each `secret_env` variable in one Secret, and name that Secret in `controlPlane.tokensSecret`:
 
 ```bash
 kubectl -n mayfly create secret generic mayfly-tokens \

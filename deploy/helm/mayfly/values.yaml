@@ -83,6 +83,8 @@ config:
   version: 1
   server:
     public_url: "http://localhost:8080"
+    # Deprecated: use server.tokens. server.token_env still works through 1.x
+    # and is removed no earlier than 2.0.0.
     token_env: MAYFLY_API_TOKEN
     # Named API tokens with explicit scopes. A non-empty list replaces
     # token_env. Each token reads its secret from the variable named by

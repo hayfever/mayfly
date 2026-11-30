@@ -201,7 +201,10 @@
             "addr": { "type": "string" },
             "public_url": { "type": "string" },
             "internal_url": { "type": "string" },
-            "token_env": { "type": "string" },
+            "token_env": {
+              "type": "string",
+              "description": "Deprecated: use server.tokens. Still works through 1.x; removal is no earlier than 2.0.0."
+            },
             "trust_forwarded_for": {
               "type": "boolean",
               "description": "Key the failed-authentication limiter on the first X-Forwarded-For hop. Set it only behind a trusted proxy that overwrites the header."
