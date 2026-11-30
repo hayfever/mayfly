@@ -4,6 +4,8 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ## [Unreleased]
 
+## [1.0.0-rc.5] - 2026-11-29
+
 ### Added
 
 - The control-plane Deployment renders a `lifecycle.preStop` hook with the native Kubernetes `Sleep` action, so Endpoints and kube-proxy drop the pod before `server.Shutdown` closes the listener. `shutdown.preStopSleepSeconds` (default `5`) sets the duration, and `0` omits the hook. The hook is rendered only on Kubernetes 1.30 or later; the chart floor stays 1.27+, and on 1.27-1.29 the hook is skipped so endpoint drain relies on the grace period. `test/chart/shutdown_test.go` asserts the hook, the version gate, and the shutdown invariant, and the `chart` job in verify.yml runs it (#98).
@@ -311,6 +313,7 @@ Historical: these describe 0.1.0, and many no longer apply. See the README for c
 - Sidecar calls carry a short-lived token signed with the session's `gateway-key`, which is mounted only into sidecars. Service calls carry a token signed with the per-plugin key in `mayfly-gateway-<name>`.
 - The default NetworkPolicy requires a CNI that enforces it. The e2e suite verifies enforcement.
 
+[1.0.0-rc.5]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.2
