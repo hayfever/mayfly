@@ -355,7 +355,7 @@ Every store the control plane writes carries a format version ([configuration.md
 
 ## API authentication and the web UI
 
-Every `/api/v1` route requires one scope: `sessions:read`, `sessions:write`, `queue:read`, `queue:write`, `schedules:read`, or `schedules:write`. `admin` grants all of them and is also required for `/metrics` on the main port. Tokens are named in `server.tokens`, each with its scopes, a `secret_env`, and an optional `expires_at`. With no `server.tokens`, the secret in `server.token_env` (`MAYFLY_API_TOKEN`) is one `admin` token named `default`. Tokens are compared in constant time and never logged.
+Every `/api/v1` route requires one scope: `sessions:read`, `sessions:write`, `queue:read`, `queue:write`, `schedules:read`, or `schedules:write`. `admin` grants all of them and is also required for `/metrics` on the main port. Tokens are named in `server.tokens`, each with its scopes, a `secret_env`, and an optional `expires_at`. With no `server.tokens`, the deprecated `server.token_env` key (`MAYFLY_API_TOKEN`) supplies one `admin` token named `default`. That key still works through 1.x and is removed no earlier than 2.0.0. Tokens are compared in constant time and never logged.
 
 The web UI sends a token once to `POST /api/v1/auth/session` and gets two cookies: `mayfly_session` (HttpOnly) and `mayfly_csrf`, both `SameSite=Strict` and `Secure` over https. The session lives in control-plane memory for up to 12 hours, capped by the token's expiry, and carries the token's scopes. A cookie-authenticated mutating request must send `X-Mayfly-CSRF` with the `mayfly_csrf` value and pass an `Origin` check. A request with a bearer header is authenticated by that header alone. A restart signs every browser out.
 

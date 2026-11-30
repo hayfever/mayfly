@@ -34,7 +34,7 @@ Out of scope: vulnerabilities in Kubernetes, the CNI, the container runtime, Lit
 
 Mayfly is single-tenant. The `/api/v1` surface uses named bearer tokens under `server.tokens`, each with one or more scopes. A token with the `admin` scope can create sessions, read threads, and download artifacts. A scoped token can use only the routes for its scopes. Deploy Mayfly behind TLS and an authenticating ingress.
 
-When `server.tokens` is empty, `server.token_env` supplies one token named `default` with the `admin` scope. A non-empty `server.tokens` list replaces that token. The control plane refuses to start when no token is configured. Each route requires one scope: `sessions:read`, `sessions:write`, `queue:read`, `queue:write`, `schedules:read`, or `schedules:write`. The `admin` scope grants every scope. The control plane compares secrets in constant time and never logs them.
+When `server.tokens` is empty, the deprecated `server.token_env` key supplies one token named `default` with the `admin` scope. That key still works through 1.x and is removed no earlier than 2.0.0. A non-empty `server.tokens` list replaces that token. The control plane refuses to start when no token is configured. Each route requires one scope: `sessions:read`, `sessions:write`, `queue:read`, `queue:write`, `schedules:read`, or `schedules:write`. The `admin` scope grants every scope. The control plane compares secrets in constant time and never logs them.
 
 Every authenticated, mutating `/api/v1` request writes one audit line with the token name, method, route, target, status, and request id. A mutating request that the token is not allowed to make is audited with status `403`. Read requests and requests with an unknown token are not audited.
 

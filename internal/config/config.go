@@ -71,7 +71,8 @@ type Config struct {
 
 	// AdminToken is the token from server.token_env, resolved at load time
 	// and never serialized. APITokens exposes it as the token named "default"
-	// with the admin scope when server.tokens is empty.
+	// with the admin scope when server.tokens is empty. The source key is
+	// deprecated; see ServerConfig.TokenEnv.
 	AdminToken string `yaml:"-"`
 }
 
@@ -82,6 +83,10 @@ type ServerConfig struct {
 	InternalURL string `yaml:"internal_url"`
 	// TokenEnv names the environment variable that holds the single admin
 	// token. It is used only when Tokens is empty.
+	//
+	// Deprecated: use Tokens. server.token_env still works through 1.x and is
+	// removed no earlier than 2.0.0. Load logs one warning when token_env
+	// supplies the token.
 	TokenEnv string `yaml:"token_env"`
 	// Tokens declares named bearer tokens with explicit scopes. A non-empty
 	// list replaces TokenEnv.
@@ -691,6 +696,7 @@ func Load(path string) (*Config, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+	cfg.warnDeprecatedTokenEnv()
 	return cfg, nil
 }
 
@@ -852,6 +858,28 @@ const (
 	defaultTriggerRateInterval = time.Minute
 	defaultTriggerRateBurst    = 10
 )
+
+// tokenEnvIsTokenSource reports whether the resolved admin token came from
+// server.token_env. A non-empty server.tokens list replaces that key, so the
+// environment variable is not read.
+func (c *Config) tokenEnvIsTokenSource() bool {
+	return len(c.Server.Tokens) == 0 && c.AdminToken != ""
+}
+
+// warnDeprecatedTokenEnv logs one warning per process when server.token_env
+// supplies the API token. It runs once in Load, never per request, and it
+// never includes the secret. The key still works: APITokens returns the same
+// default admin token, and removal waits for 2.0.0 at the earliest.
+func (c *Config) warnDeprecatedTokenEnv() {
+	if !c.tokenEnvIsTokenSource() {
+		return
+	}
+	slog.Warn("server.token_env is deprecated; use server.tokens",
+		"deprecated", "server.token_env",
+		"replacement", "server.tokens",
+		"env", c.Server.TokenEnv,
+		"removal", "2.0.0 at the earliest")
+}
 
 func (c *Config) resolveSecrets() error {
 	if err := c.Server.validateTokens(); err != nil {

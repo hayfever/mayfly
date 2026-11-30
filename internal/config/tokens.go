@@ -19,7 +19,8 @@ const (
 )
 
 // DefaultTokenName names the token from server.token_env. That token has the
-// admin scope, so an existing deployment keeps one working credential.
+// admin scope, so an existing deployment keeps one working credential. The
+// source key is deprecated in favor of server.tokens; see ServerConfig.TokenEnv.
 const DefaultTokenName = "default"
 
 // MinTokenSecretLength is the shortest accepted API token secret. A shorter
@@ -91,9 +92,9 @@ func (t APITokenConfig) HasScope(scope string) bool {
 }
 
 // APITokens returns the resolved token set. A configuration with
-// server.tokens uses exactly those tokens. Otherwise the token from
-// server.token_env is exposed as one token named "default" with the admin
-// scope.
+// server.tokens uses exactly those tokens. Otherwise the deprecated token
+// from server.token_env is exposed as one token named "default" with the
+// admin scope. That fallback still works through 1.x.
 func (c *Config) APITokens() []APITokenConfig {
 	if len(c.Server.Tokens) > 0 {
 		return c.Server.Tokens

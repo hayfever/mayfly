@@ -773,6 +773,18 @@ The model abstracts these details:
   secret is accepted, and that the error never varies with the secret. Seeds
   sit at zero, 31, and 32 characters, and on a long value. A 60-second run made
   5,038,767 executions.
+- `FuzzTokenEnvSource` (`internal/config`) drives token resolution with a
+  random named-token list, `token_env` name, and secrets. It asserts that a
+  named list always replaces `token_env` even when the variable is set, that a
+  resolved `token_env` token is exactly one admin token named `default`, that a
+  secret shorter than `MinTokenSecretLength` is rejected with the fixed error
+  text, and that the deprecation warning appears only when `token_env`
+  supplied a non-empty token, names `server.token_env` and `server.tokens`, and
+  never carries the secret. Seeds cover an absent token, the default and a
+  custom variable name, secrets of 0, 31, and 32 characters, a named list with
+  the variable set, and a missing or short named secret. What is not verified:
+  the YAML decode and the process exit that follows a load failure. A
+  60-second run made 2,632,306 executions.
 - `FuzzToolResultContent` (`internal/mcp`) feeds arbitrary `tools/call`
   content arrays to the MCP parser with small image limits. It asserts no
   panic, that every accepted image has an allowed MIME type and stays within

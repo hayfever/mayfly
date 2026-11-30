@@ -27,8 +27,9 @@ Set `shutdown.gracePeriodSeconds` higher than `shutdown.budgetSeconds`.
 for the grace period and 25 for the budget.
 
 If you use `server.tokens`, put the token secrets in the Secret that
-`controlPlane.tokensSecret` names. The legacy `server.token_env` remains one
-token named `default` with the `admin` scope when `server.tokens` is empty.
+`controlPlane.tokensSecret` names. The `server.token_env` key remains one
+token named `default` with the `admin` scope when `server.tokens` is empty. It
+is deprecated from 1.0.0; see [migrating-to-1.0.md](migrating-to-1.0.md#servertoken_env).
 
 ## API responses
 
