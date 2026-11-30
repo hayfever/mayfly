@@ -218,6 +218,15 @@ kubectl kustomize --load-restrictor=LoadRestrictionsNone deploy/k8s/overlays/loc
 
 For a real cluster, create your own overlay with your images, config, and skills. Keep `--load-restrictor=LoadRestrictionsNone` if skills live outside the overlay.
 
+On Kubernetes 1.30 or later, add the optional drain component to your overlay. The component adds a 5 second native preStop Sleep hook to the control plane:
+
+```yaml
+components:
+  - ../../components/prestop   # adjust the path to your overlay
+```
+
+The base manifests set a 35 second termination grace period and a `25s` shutdown budget. The component is optional because the native `Sleep` action needs Kubernetes 1.30 or later. See [Shutdown](#shutdown).
+
 3. Create the secret. The control plane reads these by environment name:
 
 ```bash
@@ -299,11 +308,11 @@ The turn journal (`journal.bbolt.path`, default `/var/lib/mayfly/journal.db`) sh
 
 A SIGTERM starts one stop sequence with a single budget, `server.shutdown_budget` (default `25s`). The budget splits into the HTTP listener drain, the queue worker drain, and the session manager shutdown, at 20, 40, and 40 percent in that order. Each stage gets its own deadline inside the budget, so a slow drain cannot leave the session manager with an expired context.
 
-A SIGTERM does not remove the pod from Endpoints at the same instant. kube-proxy and the endpoints controller need a moment to drop the pod, so a process that closes its listener immediately can refuse a connection that the Service still routes to it. The chart adds a preStop hook that sleeps `shutdown.preStopSleepSeconds` (default `5`) before Kubernetes sends SIGTERM.
+A SIGTERM does not remove the pod from Endpoints at the same instant. kube-proxy and the endpoints controller need a moment to drop the pod, so a process that closes its listener immediately can refuse a connection that the Service still routes to it. Both install paths can add a preStop hook that sleeps 5 seconds before Kubernetes sends SIGTERM. The Helm chart renders the hook from `shutdown.preStopSleepSeconds` (default `5`). The kustomize path ships the hook as the optional `deploy/k8s/components/prestop` component.
 
-The hook uses the native Kubernetes `Sleep` action, not an exec command. The `mayflyd` image is distroless and has no shell or `sleep` binary, so an exec hook would fail at termination time. The chart still supports Kubernetes 1.27+. The hook is rendered only on Kubernetes 1.30 or later, where the `Sleep` action is enabled by default. On 1.27-1.29 the hook is omitted and endpoint drain relies on the grace period. Set `shutdown.preStopSleepSeconds` to `0` to disable the hook on every version; the chart then renders no lifecycle block.
+The hook uses the native Kubernetes `Sleep` action, not an exec command. The `mayflyd` image is distroless and has no shell or `sleep` binary, so an exec hook would fail at termination time. The chart still supports Kubernetes 1.27+. The hook is rendered only on Kubernetes 1.30 or later, where the `Sleep` action is enabled by default. On 1.27-1.29 the hook is omitted and endpoint drain relies on the grace period. Set `shutdown.preStopSleepSeconds` to `0` to disable the hook on every version; the chart then renders no lifecycle block. The kustomize component is also for Kubernetes 1.30 or later only. A 1.27-1.29 API server rejects it, because the `Sleep` action is alpha and off by default there. Leave the component out on those versions and rely on the grace period.
 
-The pod gets `terminationGracePeriodSeconds` before SIGKILL. The chart templates that value from `shutdown.gracePeriodSeconds` (default `35`) and writes `shutdown.budgetSeconds` (default `25`) into `server.shutdown_budget`. The preStop sleep and the stop budget share the grace period, so `helm template` fails when `budgetSeconds` plus `preStopSleepSeconds` is not smaller than `gracePeriodSeconds`. The defaults leave 5 seconds for the process to exit after its own budget ends.
+The pod gets `terminationGracePeriodSeconds` before SIGKILL. The chart templates that value from `shutdown.gracePeriodSeconds` (default `35`) and writes `shutdown.budgetSeconds` (default `25`) into `server.shutdown_budget`. The kustomize base sets the same values directly: `terminationGracePeriodSeconds: 35` in `deployment.yaml` and `server.shutdown_budget: 25s` in `configmap.yaml`. The preStop sleep and the stop budget share the grace period, so `helm template` fails when `budgetSeconds` plus `preStopSleepSeconds` is not smaller than `gracePeriodSeconds`. The kustomize manifests cannot fail the way Helm does, so `test/k8s/shutdown_test.go` checks the same sum on the built manifests. The defaults leave 5 seconds for the process to exit after its own budget ends.
 
 With your own manifest, set all three values. A budget plus sleep that reaches the grace period loses the last stage to SIGKILL.
 

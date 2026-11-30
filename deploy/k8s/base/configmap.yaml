@@ -4,6 +4,8 @@ metadata:
   name: mayfly-config
   namespace: mayfly
 data:
+  # server.shutdown_budget must fit inside terminationGracePeriodSeconds (35)
+  # in deployment.yaml with the optional 5s preStop sleep and an exit margin.
   config.yaml: |
     version: 1
     server:
@@ -11,6 +13,7 @@ data:
       public_url: "http://localhost:8080"
       internal_url: "http://mayfly.mayfly.svc.cluster.local:8080"
       token_env: MAYFLY_API_TOKEN
+      shutdown_budget: 25s
       trust_forwarded_for: false
       attach_ticket_ttl: 60s
     sessions:
