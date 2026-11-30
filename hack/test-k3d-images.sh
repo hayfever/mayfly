@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Fixture checks for the k3d image matcher. No k3d, docker, or network.
+# Checks for the k3d image matcher and the import retry wrapper. No k3d,
+# docker, network, or cluster: the retry cases replace k3d, docker, and sleep
+# with stubs on PATH.
 #
 #   ./hack/test-k3d-images.sh
 #
@@ -96,6 +98,198 @@ expect_absent "node b is missing the image" "$node_dev" "mayflyd:e2e"
 
 expect_error "invalid JSON is an error, not a missing image" \
   "$node_broken" "mayflyd:e2e"
+
+# --- import retry wrapper -------------------------------------------------
+#
+# k3d, docker, and sleep are replaced on PATH, so the retry loop runs with no
+# cluster. The stubs count import calls, so a case can assert the exact number
+# of attempts and that a restarting node is retried instead of failing.
+
+stub_dirs=()
+cleanup_stubs() {
+  local dir
+  for dir in "${stub_dirs[@]}"; do
+    rm -rf "$dir"
+  done
+}
+trap cleanup_stubs EXIT
+
+write_stubs() {
+  local dir=$1
+  cat >"$dir/k3d" <<'STUB'
+#!/usr/bin/env bash
+set -u
+count() {
+  local file=$1 n=0
+  [[ -f "$file" ]] && n=$(<"$file")
+  n=$((n + 1))
+  printf '%s' "$n" >"$file"
+  printf '%s' "$n"
+}
+if [[ "${1-}" == "image" && "${2-}" == "import" ]]; then
+  n=$(count "$STUB_DIR/import.calls")
+  printf 'import %d: %s\n' "$n" "$*" >>"$STUB_DIR/import.log"
+  if ((n <= ${STUB_IMPORT_FAILS:-0})); then
+    echo "failed to import image(s): use of closed network connection" >&2
+    exit 1
+  fi
+  exit 0
+fi
+echo "unexpected k3d call: $*" >&2
+exit 2
+STUB
+  cat >"$dir/docker" <<'STUB'
+#!/usr/bin/env bash
+set -u
+count() {
+  local file=$1 n=0
+  [[ -f "$file" ]] && n=$(<"$file")
+  n=$((n + 1))
+  printf '%s' "$n" >"$file"
+  printf '%s' "$n"
+}
+case "${1-}" in
+  ps)
+    printf '%s\n' "${STUB_NODE:-mayfly-e2e-server-0}"
+    ;;
+  exec)
+    n=$(count "$STUB_DIR/exec.calls")
+    if ((n <= ${STUB_EXEC_FAILS:-0})); then
+      echo "Error response from daemon: Container ${STUB_NODE:-mayfly-e2e-server-0} is restarting, wait until the container is running" >&2
+      exit 1
+    fi
+    if ((n <= ${STUB_EXEC_MISSING:-0})); then
+      printf '%s\n' '{"images":[{"repoTags":["docker.io/library/mayflyd:dev"]}]}'
+    else
+      printf '%s\n' '{"images":[{"repoTags":["docker.io/library/mayflyd:e2e"]}]}'
+    fi
+    ;;
+  *)
+    echo "unexpected docker call: $*" >&2
+    exit 2
+    ;;
+esac
+STUB
+  cat >"$dir/sleep" <<'STUB'
+#!/usr/bin/env bash
+printf 'sleep %s\n' "$*" >>"$STUB_DIR/sleep.log"
+exit 0
+STUB
+  chmod +x "$dir/k3d" "$dir/docker" "$dir/sleep"
+}
+
+# run_import runs k3d_import_images under the stubs. The caller sets the
+# STUB_* variables; they are exported so the stub processes see them.
+run_import() {
+  local dir=$1
+  shift
+  local status=0
+  (
+    export PATH="$dir:$PATH" STUB_DIR="$dir"
+    export STUB_IMPORT_FAILS="${STUB_IMPORT_FAILS:-0}"
+    export STUB_EXEC_FAILS="${STUB_EXEC_FAILS:-0}"
+    export STUB_EXEC_MISSING="${STUB_EXEC_MISSING:-0}"
+    export STUB_NODE="${STUB_NODE:-mayfly-e2e-server-0}"
+    k3d_import_images "$@"
+  ) 2>&1 || status=$?
+  return "$status"
+}
+
+# expect_retry checks the exit status, the exact number of import calls, and
+# an optional message.
+expect_retry() {
+  local name=$1 status=$2 want_status=$3 dir=$4 want_imports=$5 out=$6
+  local want_text=${7-} imports=0 ok=1
+  [[ -f "$dir/import.calls" ]] && imports=$(<"$dir/import.calls")
+  ((status == want_status)) || ok=0
+  ((imports == want_imports)) || ok=0
+  if [[ -n "$want_text" && "$out" != *"$want_text"* ]]; then
+    ok=0
+  fi
+  if ((ok)); then
+    pass "$name"
+  else
+    fail "$name" "status $status (want $want_status), import calls $imports (want $want_imports), output:
+$out"
+  fi
+}
+
+new_stub_dir() {
+  local dir
+  dir=$(mktemp -d)
+  stub_dirs+=("$dir")
+  printf '%s' "$dir"
+}
+
+case_import_error_then_success() {
+  local dir out status=0
+  dir=$(new_stub_dir)
+  write_stubs "$dir"
+  local STUB_IMPORT_FAILS=1 STUB_EXEC_MISSING=1
+  out=$(run_import "$dir" mayfly-e2e mayflyd:e2e) || status=$?
+  expect_retry "a failed import stream is retried" \
+    "$status" 0 "$dir" 2 "$out"
+}
+
+case_restarting_node_then_success() {
+  local dir out status=0
+  dir=$(new_stub_dir)
+  write_stubs "$dir"
+  local STUB_EXEC_FAILS=1
+  out=$(run_import "$dir" mayfly-e2e mayflyd:e2e) || status=$?
+  expect_retry "a restarting node is retried, not fatal" \
+    "$status" 0 "$dir" 2 "$out"
+}
+
+case_missing_image_persists() {
+  local dir out status=0
+  dir=$(new_stub_dir)
+  write_stubs "$dir"
+  local STUB_EXEC_MISSING=99
+  out=$(run_import "$dir" mayfly-e2e mayflyd:e2e) || status=$?
+  expect_retry "a persistent missing image fails after three attempts" \
+    "$status" 1 "$dir" 3 "$out" \
+    "image mayflyd:e2e missing on node mayfly-e2e-server-0"
+}
+
+case_node_never_answers() {
+  local dir out status=0
+  dir=$(new_stub_dir)
+  write_stubs "$dir"
+  local STUB_EXEC_FAILS=3
+  out=$(run_import "$dir" mayfly-e2e mayflyd:e2e) || status=$?
+  expect_retry "a node that never answers fails after three attempts" \
+    "$status" 1 "$dir" 3 "$out" "cannot list images on node mayfly-e2e-server-0"
+}
+
+case_no_images() {
+  local dir out status=0
+  dir=$(new_stub_dir)
+  write_stubs "$dir"
+  out=$(run_import "$dir" mayfly-e2e) || status=$?
+  expect_retry "no images requested fails without importing" \
+    "$status" 1 "$dir" 0 "$out" "no images requested"
+}
+
+case_missing_tool() {
+  local dir out status=0
+  dir=$(new_stub_dir)
+  ln -s "$(command -v jq)" "$dir/jq"
+  out=$(
+    PATH="$dir"
+    export PATH
+    k3d_import_images mayfly-e2e mayflyd:e2e 2>&1
+  ) || status=$?
+  expect_retry "a missing k3d fails without looping" \
+    "$status" 1 "$dir" 0 "$out" "k3d is required"
+}
+
+case_import_error_then_success
+case_restarting_node_then_success
+case_missing_image_persists
+case_node_never_answers
+case_no_images
+case_missing_tool
 
 printf '\n%d checks, %d failure(s)\n' "$checks" "$failures"
 if ((failures > 0)); then

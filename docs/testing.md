@@ -147,7 +147,7 @@ E2E_KUBECONTEXT=mayfly E2E_REGISTRY=ttl.sh/mayfly-e2e-$(openssl rand -hex 8) E2E
 
 [.github/workflows/e2e.yml](../.github/workflows/e2e.yml) runs `make e2e` on k3d for pushes to `main`, pull requests, and manual dispatch, once per queue backend (bbolt and Redis).
 
-The `upgrade` job resolves the last `v*` tag, logs in to `ghcr.io` with the workflow token, creates a pull secret for the released images, and runs only `TestUpgradeFromLastRelease` from that release to HEAD. Diagnostics are uploaded when either job fails.
+The `upgrade` job resolves the last `v*` tag, logs in to `ghcr.io` with the workflow token, creates a pull secret for the released images, and runs only `TestUpgradeFromLastRelease` from that release to HEAD. Diagnostics are gathered and uploaded when either job fails, when the `e2e` step times out, and when the run is cancelled. The `e2e` step has a 35-minute timeout inside the 45-minute job timeout, so a stuck `make e2e` fails the step and the `always()` collect and upload steps still run.
 
 ## Stability gate
 
@@ -157,7 +157,7 @@ The `upgrade` job resolves the last `v*` tag, logs in to `ghcr.io` with the work
 |---|---|
 | `plan` | Resolves and validates the 40-hex commit SHA, then builds the run matrix: entry `1` to `runs`, alternating `bbolt` and `redis` |
 | `preflight-scan` | Builds the `mayflyd` and `mayfly-agent` images for `linux/amd64` and `linux/arm64` from the gated commit without pushing, then runs `hack/image-scan.sh --dir` on both |
-| `e2e` | One `make e2e` per matrix entry, 10 runs at a time, 45 minute limit per run |
+| `e2e` | One `make e2e` per matrix entry, 10 runs at a time, with a 35-minute step timeout inside a 45-minute job timeout |
 | `unit-stress` | `./hack/stress.sh 20` |
 | `gate` | Needs `preflight-scan`, `e2e`, and `unit-stress`. It fails unless the image scan, every e2e run, and the unit stress pass, and writes a pass or fail row per run to the run summary |
 
@@ -199,10 +199,14 @@ The default packages are `internal/pluginhost`, `internal/queue`, `internal/sess
 
 1. Open the run summary. The `gate` job lists one row per e2e run with `pass` or `fail`.
 2. Open the failed `e2e (<run>/<queue>)` job. Its log shows the failing test and the last cluster state it polled.
-3. Download the `e2e-stability-<run>-<queue>` artifact. It holds the Go test log, the control plane log, pod descriptions, and events.
+3. Download the `e2e-stability-<run>-<queue>` artifact. It holds the Go test log, the control plane log, pod descriptions, and events. It is also uploaded when the run is cancelled or the `e2e` step times out.
 4. For a `unit-stress` failure, use the rerun command in the log. The seed reproduces the test order that failed.
 
 A failure that does not reproduce is still a release blocker: it shows a timing dependency.
+
+### Reruns
+
+One rerun is allowed for an infrastructure glitch that does not reproduce, such as a k3d image import stream error or a runner cancellation. Record every such rerun on [#112](https://github.com/hayfever/mayfly/issues/112) with the run URL, the job name, and why it was treated as infrastructure. The one-rerun exception is for infrastructure only. A failure that might be Mayfly stays a release blocker even when a rerun passes.
 
 ### What passing means for a release
 

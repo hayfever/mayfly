@@ -5,9 +5,10 @@ session lifecycle, hub retention, request-body deadlines, queue poison
 recovery, schedule time zones, release gating, and LLM token budgets, plus
 native Go fuzz targets. A third check covers
 the chart RBAC over its whole namespace configuration space. A fourth check
-covers the k3d image-name matcher with fixture JSON. A fifth check covers the
-image scan policy across every workflow. Each has a script or command and a CI
-job.
+covers the k3d image-name matcher and the import retry loop with fixture JSON
+and PATH stubs. A fifth check covers the image scan policy across every
+workflow. A sixth check covers the e2e workflow timeouts and cancel-safe
+diagnostics. Each has a script or command and a CI job.
 
 | Check | Script | CI job |
 |---|---|---|
@@ -16,9 +17,10 @@ job.
 | Every fuzz target | `hack/fuzz.sh` | `fuzz-nightly` in verify.yml |
 | Chart RBAC property check | `MAYFLY_REQUIRE_HELM=1 go test ./test/chart/...` | `chart` step of the `test` job in [ci.yml](../.github/workflows/ci.yml) |
 | Chart shutdown and preStop invariant | `MAYFLY_REQUIRE_HELM=1 go test ./test/chart/...` | `chart` job in [verify.yml](../.github/workflows/verify.yml); the `chart` step in ci.yml runs the same package |
-| k3d image-name matcher fixtures | `hack/test-k3d-images.sh` | `shell` job in [ci.yml](../.github/workflows/ci.yml) |
+| k3d image-name matcher and import retry fixtures | `hack/test-k3d-images.sh` | `shell` job in [ci.yml](../.github/workflows/ci.yml); `e2e-policy` job in verify.yml |
 | Workflow and image scan policy conformance | `go test ./test/imagepolicy` | `test` job in ci.yml (`make test`) |
 | Image scan exit codes with a fake trivy | `hack/test-image-scan.sh` | `shell` job in ci.yml |
+| e2e timeout and cancel-safe diagnostics conformance | `go test ./test/ci/...` | `e2e-policy` job in verify.yml |
 
 `hack/tlc.sh` needs a JDK 17 or newer (`java` on `PATH`, or `JAVA`). It
 downloads the pinned, checksummed `tla2tools.jar` once into
@@ -1170,14 +1172,25 @@ namespace, a node pair where one node has the image and the other does not, the
 requested image as the second entry, and invalid JSON. The script exits nonzero
 if any check fails.
 
+The same script exercises `k3d_import_images` with stubs for `k3d`, `docker`,
+and `sleep` on `PATH`, so no cluster is needed and the backoff takes no real
+time. It proves that a failed import stream is retried, and that a restarting
+node whose `docker exec` fails is waited for and retried instead of ending the
+import; both cases succeed on attempt 2 with exactly two import calls. It
+proves that a persistent missing image and a node that never answers both exit
+nonzero after exactly three import calls and name the image or the node, and
+that no images requested or a missing `k3d` exits nonzero without importing
+anything.
+
 There is no TLA+ model for this check. The import path has no concurrent
 actors, message protocol, or shared state machine to explore. It is a bounded
 loop over deterministic predicates: run the import, read each node's inventory,
-and retry the names that are missing, at most three times. TLC would restate
-that loop. The part that can be wrong and is not visible by inspection is name
-matching across containerd's normalization and the per-node inventory, and the
-fixture set enumerates those cases exactly. A model would not add an invariant
-that the fixtures cannot check.
+retry the names that are missing, and wait for a node whose inventory failed,
+at most three times. TLC would restate that loop. The part that can be wrong
+and is not visible by inspection is name matching across containerd's
+normalization, the per-node inventory, and the attempt bound, and the fixtures
+and stubs enumerate those cases exactly. A model would not add an invariant
+that they cannot check.
 
 Run it with:
 
@@ -1265,3 +1278,38 @@ draft, an unreadable draft state, and a missing `GH_REPO` or `GH_TOKEN` all
 fail. The `shell` job in ci runs it and shellchecks both scripts. There is no
 fuzz target: the scripts build argument vectors and the test reads exit
 statuses, so there is no Go parser to fuzz.
+
+### e2e timeout and diagnostics check
+
+`test/ci/workflows_test.go` parses every workflow under `.github/workflows`.
+It treats a job as e2e when it is the named `k3d` or `upgrade` job in
+e2e.yml, the `e2e` job in e2e-stability.yml, or any job whose run step calls
+`make e2e`, `make e2e-up`, or `make e2e-test`. It checks:
+
+- every e2e job sets `timeout-minutes`, and the job timeout is strictly larger
+  than its largest e2e step timeout, so the `always()` diagnostics still run
+  after a step timeout;
+- `make e2e` steps set at least 35 minutes, and the upgrade `make e2e-up` and
+  `make e2e-test` steps set at least 15 minutes;
+- a step named `upload diagnostics` exists, its condition is true on cancel
+  (`always()`, preferred, or `failure() || cancelled()`), and an earlier
+  `always()` step runs `kubectl` to collect the cluster state;
+- every artifact upload in an e2e job whose name contains `e2e` is also true on
+  cancel.
+
+`TestWorkflowE2EPolicyRejectsBrokenCopies` applies one mutation in memory and
+requires the check to report it: drop the e2e step timeout, set it to 20
+minutes, drop the job timeout, set the job timeout equal to the step timeout,
+drop the upgrade step timeout, change the diagnostics upload to `failure()`,
+remove the `always()` collect, remove the diagnostics upload, and add an e2e
+job to ci.yml. Every mutation is rejected. ci.yml is scanned too, so a future
+e2e job there cannot skip the policy.
+
+This is a parse-and-check test, not a TLA+ model or a fuzz target. The
+properties are static facts about YAML: a number is present, a number is
+larger than another, and a condition is true on cancellation. There is no
+concurrent system to explore and no byte parser to fuzz; yaml.v3 does the
+parsing. The `e2e-policy` job in verify.yml runs the check and
+`make test-k3d-images`. Its path filter includes `.github/workflows/**`,
+`test/ci/**`, `hack/lib/k3d-images.sh`, `hack/test-k3d-images.sh`, and
+`docs/formal-verification.md`.
