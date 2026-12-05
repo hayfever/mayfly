@@ -231,6 +231,7 @@ func (s *Server) apiRoutes() []apiRoute {
 		{"POST /api/v1/sessions/{id}/close", config.ScopeSessionsWrite, s.closeSession},
 		{"POST /api/v1/sessions/{id}/attach-ticket", config.ScopeSessionsWrite, s.createTicket},
 		{"GET /api/v1/sessions/{id}/artifact", config.ScopeSessionsRead, s.downloadArtifact},
+		{"GET /api/v1/sessions/{id}/transcript", config.ScopeSessionsRead, s.sessionTranscript},
 		{"GET /api/v1/sessions/{id}/ws", "", s.attachWebSocket},
 		{"GET /api/v1/config", config.ScopeSessionsRead, s.publicConfig},
 		{"POST /api/v1/auth/session", "", s.createWebSession},

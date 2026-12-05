@@ -15,6 +15,7 @@ Generated from api/openapi.yaml by `go run ./hack/apidoc`. Do not edit.
 | `POST` | `/api/v1/sessions/{id}/close` | `closeSession` | `sessions:write` | Request a graceful close |
 | `POST` | `/api/v1/sessions/{id}/attach-ticket` | `createAttachTicket` | `sessions:write` | Issue a one-time WebSocket ticket |
 | `GET` | `/api/v1/sessions/{id}/artifact` | `downloadSessionArtifact` | `sessions:read` | Download the session bundle |
+| `GET` | `/api/v1/sessions/{id}/transcript` | `getSessionTranscript` | `sessions:read` | Read the session transcript |
 | `GET` | `/api/v1/sessions/{id}/ws` | `attachSessionWebSocket` | none | Attach to the session thread |
 
 ### createSession
@@ -227,6 +228,33 @@ Responses:
 | 403 | The token does not carry the scope the operation requires, or a mutating request that used the session cookie failed the CSRF check. | `Error` |
 | 404 | The object or route does not exist. | `Error` |
 | 429 | A rate limit or capacity limit is reached, including too many failed authentications from one client. `Retry-After` is set. | `Error` |
+
+### getSessionTranscript
+
+`GET /api/v1/sessions/{id}/transcript`
+
+Returns the reading view of the session bundle. `session` is the header the runtime
+recorded and `conversation` is every message the model saw, in order. The route answers
+`404` until finalize has stored the bundle. It reports the number of image parts a
+message carried, never the image bytes. The CLI `mayfly transcript` command reads the
+same bundle and prints the same order.
+
+Parameters:
+
+| Name | In | Required | Type |
+| --- | --- | --- | --- |
+| id | path | yes | `string` |
+
+Responses:
+
+| Status | Description | Schema |
+| --- | --- | --- |
+| 200 | The session transcript. | `Transcript` |
+| 401 | The caller is not authenticated: a missing, unknown, or expired token, an invalid webhook signature, or an invalid attach ticket. | `Error` |
+| 403 | The token does not carry the scope the operation requires, or a mutating request that used the session cookie failed the CSRF check. | `Error` |
+| 404 | The object or route does not exist. | `Error` |
+| 429 | A rate limit or capacity limit is reached, including too many failed authentications from one client. `Retry-After` is set. | `Error` |
+| 502 | A dependency is not available. | `Error` |
 
 ### attachSessionWebSocket
 

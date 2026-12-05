@@ -49,6 +49,12 @@ type Session struct {
 	CreatedAt time.Time `json:"created_at,omitempty"`
 }
 
+// maxDecompressedBytes bounds the members a transcript reads. A bundle is
+// uploaded by a session runtime and served to a browser, so a small archive
+// must not expand into an unbounded read. The bound covers session.json and
+// the whole conversation.
+const maxDecompressedBytes = 64 << 20
+
 // Read reads the members a transcript needs and ignores the rest. A missing
 // conversation.jsonl is an empty conversation, not an error: a session can
 // finish before the model runs. Only the top-level members count, and the
@@ -63,11 +69,15 @@ func Read(r io.Reader) (Bundle, error) {
 	var out Bundle
 	found := false
 	seen := map[string]bool{}
-	tr := tar.NewReader(gz)
+	limited := &io.LimitedReader{R: gz, N: maxDecompressedBytes}
+	tr := tar.NewReader(limited)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
+		}
+		if errors.Is(err, io.ErrUnexpectedEOF) && limited.N <= 0 {
+			return Bundle{}, fmt.Errorf("bundle exceeds %d decompressed bytes", maxDecompressedBytes)
 		}
 		if err != nil {
 			return Bundle{}, fmt.Errorf("read bundle: %w", err)

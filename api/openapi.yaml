@@ -489,6 +489,39 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/sessions/{id}/transcript:
+    parameters:
+      - $ref: "#/components/parameters/SessionID"
+    get:
+      operationId: getSessionTranscript
+      summary: Read the session transcript
+      description: >
+        Returns the reading view of the session bundle. `session` is the header
+        the runtime recorded and `conversation` is every message the model saw,
+        in order. The route answers `404` until finalize has stored the bundle.
+        It reports the number of image parts a message carried, never the image
+        bytes. The CLI `mayfly transcript` command reads the same bundle and
+        prints the same order.
+      tags: [sessions]
+      security:
+        - bearerAuth: [sessions:read]
+      responses:
+        "200":
+          description: The session transcript.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transcript"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/Unavailable"
   /api/v1/sessions/{id}/ws:
     parameters:
       - $ref: "#/components/parameters/SessionID"
@@ -1222,6 +1255,71 @@ components:
           format: date-time
         partial:
           type: boolean
+    Transcript:
+      type: object
+      description: >
+        The reading view of one session bundle. It is the durable output of the
+        session: the header the runtime recorded and every message the model
+        saw. Image parts are counted, never sent.
+      required: [session, conversation]
+      properties:
+        session:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+            agent:
+              type: string
+            model:
+              type: string
+            title:
+              type: string
+            system_prompt:
+              type: string
+              description: >
+                The agent prompt the runtime recorded. The environment block and
+                the skill bodies are built at run time and are not in the
+                bundle.
+            created_at:
+              type: string
+              format: date-time
+        conversation:
+          type: array
+          items:
+            $ref: "#/components/schemas/TranscriptEntry"
+    TranscriptEntry:
+      type: object
+      description: One message the model saw.
+      required: [role]
+      properties:
+        role:
+          type: string
+          description: >
+            `user`, `assistant`, `tool`, or `system`. Treat the field as open.
+        content:
+          type: string
+        tool_calls:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              arguments:
+                type: string
+                description: Tool arguments as a JSON-encoded string.
+        tool_call_id:
+          type: string
+          description: The call a `tool` message answers.
+        images:
+          type: integer
+          description: >
+            Number of image parts the message carried. The bytes stay in the
+            bundle and are not part of this response.
     Event:
       type: object
       required: [seq, time, type]

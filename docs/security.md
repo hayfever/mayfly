@@ -277,7 +277,7 @@ Each route requires one scope. The `admin` scope grants every scope.
 
 | Scope | Routes |
 |---|---|
-| `sessions:read` | `GET /api/v1/sessions`, `GET /api/v1/sessions/{id}`, `GET /api/v1/sessions/{id}/events`, `GET /api/v1/sessions/{id}/artifact`, `GET /api/v1/config` |
+| `sessions:read` | `GET /api/v1/sessions`, `GET /api/v1/sessions/{id}`, `GET /api/v1/sessions/{id}/events`, `GET /api/v1/sessions/{id}/artifact`, `GET /api/v1/sessions/{id}/transcript`, `GET /api/v1/config` |
 | `sessions:write` | `POST /api/v1/sessions`, `DELETE /api/v1/sessions/{id}`, `POST /api/v1/sessions/{id}/messages`, `POST /api/v1/sessions/{id}/close`, `POST /api/v1/sessions/{id}/attach-ticket` |
 | `queue:read` | `GET /api/v1/queue`, `GET /api/v1/queue/jobs/{id}`, `GET /api/v1/queue/dead` |
 | `queue:write` | `POST /api/v1/queue/dead/{id}/retry`, `DELETE /api/v1/queue/dead/{id}` |
