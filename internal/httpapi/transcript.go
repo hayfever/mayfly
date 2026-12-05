@@ -82,20 +82,23 @@ func newAPITranscript(b transcript.Bundle) apiTranscript {
 }
 
 // sessionTranscript serves the reading view of a finalized session's bundle.
-// The bundle is the durable output, so a session past sessions.retention still
-// answers while its artifact metadata exists.
+// The bundle is the durable output and its index entry outlives
+// sessions.retention, so a session whose record was pruned still answers while
+// its artifact exists. The route therefore reads the artifact first and reports
+// "session not found" only when neither the record nor the bundle remains.
 func (s *Server) sessionTranscript(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	// A missing session and a session whose bundle is not stored yet are
-	// different answers: the first never existed, the second is still running
-	// or failed before finalize.
-	if _, ok := s.mgr.Get(id); !ok {
-		writeError(w, http.StatusNotFound, codeNotFound, "session not found")
-		return
-	}
 	body, _, err := s.mgr.OpenArtifact(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusNotFound, codeNotFound, "artifact not available")
+		// A session that was never created, and one whose record and artifact
+		// are both gone, are indistinguishable answers: 404 not found.
+		if _, ok := s.mgr.Get(id); ok {
+			// The record exists, so the session is still running or failed
+			// before finalize stored a bundle.
+			writeError(w, http.StatusNotFound, codeNotFound, "artifact not available")
+			return
+		}
+		writeError(w, http.StatusNotFound, codeNotFound, "session not found")
 		return
 	}
 	defer func() { _ = body.Close() }()

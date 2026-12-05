@@ -68,15 +68,12 @@ func (b *Broker) ServeMessages(w http.ResponseWriter, r *http.Request, sessionMo
 	// request. Its status and body already describe the refusal, so translate
 	// them as-is. A forwarded call that failed did reach the provider.
 	if !res.Forwarded || res.Status >= http.StatusBadRequest {
-		if !res.Forwarded {
-			message := capture.message()
-			res.RespBytes = writeAnthropicError(w, res.Status, message)
-			return res
+		// A refusal may carry Retry-After, which a harness reads to wait before
+		// retrying a busy session. It was written into the capture, so copy it.
+		if values := capture.header.Values("Retry-After"); len(values) > 0 {
+			w.Header()["Retry-After"] = values
 		}
-		// A forwarded request that failed carries the provider's OpenAI error
-		// body, not a choice. Translate its text into the Anthropic envelope.
-		message := capture.message()
-		res.RespBytes = writeAnthropicError(w, res.Status, message)
+		res.RespBytes = writeAnthropicError(w, res.Status, capture.message())
 		return res
 	}
 	if capture.overflow {
@@ -135,11 +132,13 @@ func (c *captureWriter) Write(p []byte) (int, error) {
 }
 
 // message reads the error text from a captured refusal or upstream error body.
+// A refusal carries {"error":"...","code":"..."}; a provider error carries
+// {"error":{"message":"...","type":"..."}}, the shape the rest of the control
+// plane parses. An unrecognised body is passed through trimmed.
 func (c *captureWriter) message() string {
 	var envelope struct {
-		Error  any    `json:"error"`
-		Code   string `json:"code"`
-		Detail string `json:"message"`
+		Error  json.RawMessage `json:"error"`
+		Detail string          `json:"message"`
 	}
 	if err := json.Unmarshal(c.body.Bytes(), &envelope); err != nil {
 		if text := strings.TrimSpace(c.body.String()); text != "" {
@@ -147,11 +146,23 @@ func (c *captureWriter) message() string {
 		}
 		return "model backend rejected the request"
 	}
-	if text, ok := envelope.Error.(string); ok && text != "" {
-		return text
+	// A refusal writes the error as a plain string.
+	var asString string
+	if err := json.Unmarshal(envelope.Error, &asString); err == nil && asString != "" {
+		return asString
+	}
+	// A provider writes an object with a message and a type.
+	var asObject struct {
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(envelope.Error, &asObject); err == nil && asObject.Message != "" {
+		return asObject.Message
 	}
 	if envelope.Detail != "" {
 		return envelope.Detail
+	}
+	if text := strings.TrimSpace(string(envelope.Error)); text != "" && text != "null" {
+		return text
 	}
 	return "model backend rejected the request"
 }

@@ -109,3 +109,65 @@ func TestReadRejectsBundleWithoutMembers(t *testing.T) {
 		t.Fatal("expected an error for a bundle with no transcript members")
 	}
 }
+
+// TestLargeWorkspaceDoesNotBreakTranscript pins the archive order the bundler
+// writes: the transcript members come first and the workspace follows under
+// files/. A coding session commonly exceeds the per-member bound in its
+// workspace, and that must not make the transcript unreadable.
+func TestLargeWorkspaceDoesNotBreakTranscript(t *testing.T) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	write := func(name, body string) {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("session.json", `{"session_id":"s1"}`)
+	write("conversation.jsonl", `{"role":"user","content":"hi"}`+"\n")
+	write("files/big.bin", strings.Repeat("z", 70<<20))
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Read(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatalf("a 70 MiB workspace broke the transcript read: %v", err)
+	}
+	if b.Session.ID != "s1" || len(b.Conversation) != 1 {
+		t.Fatalf("bundle = %+v", b)
+	}
+}
+
+// TestConversationOverBoundFails stops a workspace-sized conversation from
+// being read unbounded.
+func TestConversationOverBoundFails(t *testing.T) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	sess := `{"session_id":"s1"}`
+	if err := tw.WriteHeader(&tar.Header{Name: "session.json", Mode: 0o600, Size: int64(len(sess)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = tw.Write([]byte(sess))
+	line := `{"role":"user","content":"` + strings.Repeat("a", 1000) + `"}` + "\n"
+	huge := strings.Repeat(line, (maxMemberBytes/len(line))+10)
+	if err := tw.WriteHeader(&tar.Header{Name: "conversation.jsonl", Mode: 0o600, Size: int64(len(huge)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = tw.Write([]byte(huge))
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(bytes.NewReader(buf.Bytes())); err == nil {
+		t.Fatal("an over-bound conversation was read without an error")
+	}
+}

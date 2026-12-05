@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hayfever/mayfly/internal/agents"
 	"github.com/hayfever/mayfly/internal/artifact"
@@ -35,6 +36,9 @@ func transcriptServer(t *testing.T) (*Server, *recordingRunner) {
 	cfg.Runtime.Image = "example/agent:1"
 	cfg.Server.InternalURL = "http://mayfly:8080"
 	cfg.LLM.Model = "stub"
+	// A short reaper tick so a test can observe retention without sleeping a
+	// production interval.
+	cfg.Runtime.PollInterval = config.Duration(100 * time.Millisecond)
 	bundle := &project.Bundle{Agents: []agents.Agent{
 		{Definition: agents.Definition{Name: "helper"}, Source: "test"},
 	}}
@@ -215,5 +219,68 @@ func TestTranscriptRouteMatchesCLIReader(t *testing.T) {
 		if entry.Role != b.Conversation[i].Role || entry.Content != b.Conversation[i].Content {
 			t.Fatalf("message %d = %+v, bundle = %+v", i, entry, b.Conversation[i])
 		}
+	}
+}
+
+// TestTranscriptSurvivesRecordPruning pins the artifact lifetime the spec
+// promises. sessions.retention prunes a finished session record and the
+// artifact index outlives it, so GET /artifact keeps answering; the transcript
+// reads that same bundle and must answer too. A route that checks the record
+// first would report "session not found" for a bundle that still downloads.
+func TestTranscriptSurvivesRecordPruning(t *testing.T) {
+	server, runner := transcriptServer(t)
+	server.cfg.Sessions.Retention = config.Duration(time.Second)
+	server.cfg.Artifacts.IndexRetention = 0
+	// The reaper runs from Start, so start it: a Manager built by hand has no
+	// maintenance goroutine and would never forget the session.
+	if err := server.mgr.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { server.mgr.Shutdown(context.Background()) })
+	sess, err := server.mgr.Create(context.Background(), session.CreateOptions{Prompt: "keep me", Agent: "helper"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploadBundle(t, server, runner, sess.ID, transcriptBundle(t, map[string]string{
+		"session.json":       `{"session_id":"` + sess.ID + `"}`,
+		"conversation.jsonl": `{"role":"user","content":"hi"}` + "\n",
+	}))
+	// The artifact and the transcript both answer while the record is live.
+	if rec := adminRequest(t, server.Handler(), http.MethodGet, "/api/v1/sessions/"+sess.ID+"/transcript", ""); rec.Code != http.StatusOK {
+		t.Fatalf("transcript before prune = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// The reaper forgets a session past sessions.retention and keeps the
+	// artifact index, which the next assertion proves. Wait for it rather than
+	// reaching into the manager.
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if _, ok := server.mgr.Get(sess.ID); !ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the reaper never forgot the session")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if rec := adminRequest(t, server.Handler(), http.MethodGet, "/api/v1/sessions/"+sess.ID+"/artifact", ""); rec.Code != http.StatusOK {
+		t.Fatalf("artifact after prune = %d, so the premise is wrong", rec.Code)
+	}
+	rec := adminRequest(t, server.Handler(), http.MethodGet, "/api/v1/sessions/"+sess.ID+"/transcript", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("transcript after prune = %d body=%s; the bundle still downloads", rec.Code, rec.Body.String())
+	}
+}
+
+// TestTranscriptUnknownSessionIsNotFoundBeforeArtifact covers a session that
+// never existed, which has neither a record nor a bundle.
+func TestTranscriptUnknownSessionIsNotFoundBeforeArtifact(t *testing.T) {
+	server, _ := transcriptServer(t)
+	rec := adminRequest(t, server.Handler(), http.MethodGet, "/api/v1/sessions/nosuchid/transcript", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if body := decodeEnvelope(t, rec); body.Code != codeNotFound {
+		t.Fatalf("code = %q", body.Code)
 	}
 }

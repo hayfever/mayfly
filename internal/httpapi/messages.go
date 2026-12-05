@@ -29,10 +29,15 @@ func (s *Server) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	start := time.Now()
+	// reqBytes and maxOut are the reservation the admit hook recorded. A panic
+	// after admission is billed as a transport failure, and that charge needs
+	// the same reservation the chat-completions route keeps for this reason.
 	var (
 		res      broker.CallResult
 		admitted bool
 		refusal  error
+		reqBytes int64
+		maxOut   int64
 	)
 	admit := func(bytes, out int64) error {
 		if err := s.mgr.AdmitLLM(id, bytes, out); err != nil {
@@ -40,6 +45,7 @@ func (s *Server) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		admitted = true
+		reqBytes, maxOut = bytes, out
 		return nil
 	}
 	// The charge is settled before the handler returns, and a panic inside the
@@ -50,7 +56,12 @@ func (s *Server) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if p := recover(); p != nil {
-			delta, estimated, err := s.mgr.ChargeLLM(id, broker.CallResult{Forwarded: true, TransportErr: true})
+			delta, estimated, err := s.mgr.ChargeLLM(id, broker.CallResult{
+				Forwarded:    true,
+				TransportErr: true,
+				ReqBytes:     reqBytes,
+				MaxOut:       maxOut,
+			})
 			if err != nil {
 				s.logger.Warn("charge model call after panic", "session", id, "error", err)
 			}
