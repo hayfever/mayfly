@@ -1,0 +1,22 @@
+# This bundle is the github-review playbook: one agent bound to a pull request
+# webhook. Copy it under agents.dirs and restart mayflyd. The README beside it
+# explains the trigger, the tool grant, and how to prove the path.
+schemaVersion: 1
+name: mayfly/playbooks/github-review
+version: 1.0.0
+agents:
+  - name: reviewer
+    description: Review a pull request against the repository.
+    systemPrompt: |
+      You review a pull request. Read the diff, check it against the code
+      around it, and write review.md. Report the failure the tests miss.
+    skills:
+      - pull-request-review
+    mcpServers:
+      - github
+    allowShell: true
+    maxSteps: 50
+    maxLLMRequests: 40
+    runtime:
+      config:
+        focus: review

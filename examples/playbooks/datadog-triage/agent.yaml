@@ -1,0 +1,25 @@
+# This bundle is the datadog-triage playbook: one agent bound to a Datadog
+# webhook. Copy it under agents.dirs and restart mayflyd. The README beside it
+# explains the trigger, the tool grant, and how to prove the path.
+schemaVersion: 1
+name: mayfly/playbooks/datadog-triage
+version: 1.0.0
+agents:
+  - name: incident
+    description: Investigate a Datadog alert and write an incident note.
+    systemPrompt: |
+      You are the Mayfly incident agent. The alert is already in your prompt.
+      Investigate with the tools you were granted, write postmortem.md in the
+      workspace, and finish with a one-paragraph summary.
+    skills:
+      - incident-response
+    mcpServers:
+      - github
+    allowShell: true
+    maxSteps: 60
+    maxLLMRequests: 40
+    runtime:
+      config:
+        # Read by an alternate harness from session.json; ignored by the
+        # built-in loop.
+        focus: incident

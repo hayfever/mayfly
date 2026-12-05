@@ -1,0 +1,64 @@
+# This bundle is the scheduled-source playbook: one agent, one connection, one
+# source, and one cron schedule. Copy it under agents.dirs, set the connection
+# key in the environment, and restart mayflyd. The README beside it explains the
+# schedule, the change block, and how to prove the path.
+schemaVersion: 1
+name: mayfly/playbooks/scheduled-source
+version: 1.0.0
+
+agents:
+  - name: watcher
+    description: Investigate a change to a watched page.
+    systemPrompt: |
+      A page you watch has changed. Read the diff, decide what the change means
+      for us, and write investigation.md. Quote the changed text.
+    skills:
+      - change-investigation
+    allowShell: false
+    maxSteps: 30
+    maxLLMRequests: 20
+    schedules:
+      - name: watch-pricing
+        cron: "0 7 * * *"
+        timezone: America/Chicago
+        source: watch-pages
+        ttl: 30m
+        triggerOn: [changed]
+        title: "Pricing change {{ .Date }}"
+        prompt: |
+          These watched pages changed:
+
+          {{ range .Changes }}{{ .Name }} ({{ .Status }})
+          {{ .URL }}
+          {{ .Diff }}
+
+          {{ end }}
+
+          Decide what each change means for us and write investigation.md.
+
+connections:
+  - name: firecrawl
+    baseURL: https://api.firecrawl.dev/v2
+    requiredEnv: [FIRECRAWL_API_KEY]
+    headers:
+      Authorization: 'Bearer {{ env "FIRECRAWL_API_KEY" }}'
+
+sources:
+  - name: watch-pages
+    type: http.json
+    connection: firecrawl
+    request:
+      method: POST
+      path: /scrape
+      body:
+        url: https://example.com/pricing
+        formats:
+          - markdown
+          - type: changeTracking
+            modes: [git-diff]
+            tag: pricing
+    change:
+      statusPath: data.changeTracking.changeStatus
+      diffPath: data.changeTracking.diff.text
+      maxLines: 60
+      maxLineChars: 400

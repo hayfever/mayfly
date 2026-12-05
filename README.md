@@ -253,6 +253,12 @@ See [docs/configuration.md](docs/configuration.md) and the examples:
 - [examples/config.litellm.yaml](examples/config.litellm.yaml): LiteLLM gateway for OpenAI, Claude, Bedrock, OpenRouter, and internal backends.
 - [deploy/k8s/base/configmap.yaml](deploy/k8s/base/configmap.yaml): Kubernetes, OpenAI-compatible LLM, signed generic webhook.
 
+End-to-end playbooks, each a bundle, a skill, and a trigger or schedule:
+
+- [examples/playbooks/datadog-triage](examples/playbooks/datadog-triage/README.md): a Datadog alert starts a triage session that writes a postmortem.
+- [examples/playbooks/github-review](examples/playbooks/github-review/README.md): a pull request starts a review session that writes `review.md`.
+- [examples/playbooks/scheduled-source](examples/playbooks/scheduled-source/README.md): a watched page changes and a schedule starts an investigation.
+
 Agents, MCP servers, and skills are selected per session or defaulted globally:
 
 ```bash
