@@ -232,6 +232,8 @@ func (s *Server) apiRoutes() []apiRoute {
 		{"POST /api/v1/sessions/{id}/attach-ticket", config.ScopeSessionsWrite, s.createTicket},
 		{"GET /api/v1/sessions/{id}/artifact", config.ScopeSessionsRead, s.downloadArtifact},
 		{"GET /api/v1/sessions/{id}/transcript", config.ScopeSessionsRead, s.sessionTranscript},
+		{"GET /api/v1/sessions/{id}/artifact/files", config.ScopeSessionsRead, s.sessionArtifactFiles},
+		{"GET /api/v1/sessions/{id}/artifact/file", config.ScopeSessionsRead, s.sessionArtifactFile},
 		{"GET /api/v1/sessions/{id}/ws", "", s.attachWebSocket},
 		{"GET /api/v1/config", config.ScopeSessionsRead, s.publicConfig},
 		{"POST /api/v1/auth/session", "", s.createWebSession},
@@ -283,6 +285,11 @@ func (s *Server) Handler() http.Handler {
 	// is the caller.
 	mux.HandleFunc("POST /v1/messages", s.anthropicMessages)
 	mux.HandleFunc("POST /internal/v1/messages", s.anthropicMessages)
+	// A harness that speaks the OpenAI Responses API, such as Codex, posts to
+	// /v1/responses against the base_url it was configured with. The session
+	// token authorizes it and the call is charged like any other model call.
+	mux.HandleFunc("POST /v1/responses", s.openAIResponses)
+	mux.HandleFunc("POST /internal/v1/responses", s.openAIResponses)
 	mux.HandleFunc("/internal/v1/mcp/{server}", s.internalMCP)
 
 	if handler := s.metricsHandler(); handler != nil && s.cfg.Server.MetricsOnMainPort() {

@@ -489,6 +489,83 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/sessions/{id}/artifact/files:
+    parameters:
+      - $ref: "#/components/parameters/SessionID"
+    get:
+      operationId: listSessionArtifactFiles
+      summary: List the files the session stored
+      description: >
+        Returns the regular files the runtime archived from the agent
+        workspace under `files/`, with the prefix removed. Entries are sorted
+        by path and capped at 2000. The route answers `404` until finalize has
+        stored the bundle, and it reads the artifact first, so a session whose
+        record `sessions.retention` pruned still lists files while its bundle
+        exists. Directories and symlinks are not listed.
+      tags: [sessions]
+      security:
+        - bearerAuth: [sessions:read]
+      responses:
+        "200":
+          description: The workspace file index.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactFileList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/sessions/{id}/artifact/file:
+    parameters:
+      - $ref: "#/components/parameters/SessionID"
+    get:
+      operationId: getSessionArtifactFile
+      summary: Read one stored file
+      description: >
+        Returns one workspace file from the session bundle. The file is
+        bounded: a larger file sets `truncated` and carries its first 2 MiB. A
+        binary file sets `binary` and omits `content`, because the preview is
+        text only. Download the bundle for the full bytes. The route answers
+        `400` for a missing or unsafe `path`, and `404` when the file, the
+        artifact, or the session is missing.
+      tags: [sessions]
+      security:
+        - bearerAuth: [sessions:read]
+      parameters:
+        - name: path
+          in: query
+          required: true
+          description: >
+            Path relative to the workspace root. A clean, relative path with no
+            leading slash and no `..` segment.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The file or a bounded preview of it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactFileContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/Unavailable"
   /api/v1/sessions/{id}/transcript:
     parameters:
       - $ref: "#/components/parameters/SessionID"
@@ -1255,6 +1332,56 @@ components:
           format: date-time
         partial:
           type: boolean
+    ArtifactFileList:
+      type: object
+      description: >
+        The workspace file index of one stored bundle, sorted by path.
+      required: [files]
+      properties:
+        files:
+          type: array
+          description: At most 2000 entries.
+          items:
+            $ref: "#/components/schemas/ArtifactFileEntry"
+    ArtifactFileEntry:
+      type: object
+      required: [path, size]
+      properties:
+        path:
+          type: string
+          description: Path relative to the workspace root.
+        size:
+          type: integer
+          format: int64
+          description: Size in bytes.
+    ArtifactFileContent:
+      type: object
+      description: >
+        One workspace file, or a bounded preview of it. A binary file omits
+        `content`; a larger-than-preview file sets `truncated`. Download the
+        bundle for the full bytes.
+      required: [path, size, binary, truncated]
+      properties:
+        path:
+          type: string
+          description: Path relative to the workspace root.
+        size:
+          type: integer
+          format: int64
+          description: Full size in bytes, even when the preview is truncated.
+        binary:
+          type: boolean
+          description: >
+            True when the file carries a NUL byte or is not valid UTF-8.
+            `content` is omitted then.
+        truncated:
+          type: boolean
+          description: >
+            True when the file is larger than the 2 MiB preview bound. `content`
+            holds the first bytes.
+        content:
+          type: string
+          description: The text preview. Absent for a binary file.
     Transcript:
       type: object
       description: >

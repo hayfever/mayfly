@@ -17,6 +17,9 @@ const state = {
   // result attaches to the call instead of starting a second row.
   toolCalls: new Map(),
   pane: "thread",
+  // artifactPath is the workspace file the Artifacts tab shows, so a reload of
+  // the list can keep the reader on the same file.
+  artifactPath: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -107,6 +110,9 @@ function requireSignIn() {
   $("empty").hidden = false;
   $("events").textContent = "";
   $("transcript").textContent = "";
+  $("artifact-list").textContent = "";
+  $("artifact-preview").textContent = "";
+  state.artifactPath = null;
   showPane("thread");
   if (location.hash) history.replaceState(null, "", location.pathname);
   openAuth();
@@ -117,16 +123,18 @@ function terminalStatus(status) {
   return ["completed", "failed", "expired"].includes(status);
 }
 
-// showPane switches between the live thread and the stored transcript.
+const panes = ["thread", "transcript", "artifacts"];
+
+// showPane switches between the live thread, the stored transcript, and the
+// post-session Artifact Browser.
 function showPane(name) {
   state.pane = name;
-  const thread = name === "thread";
-  $("thread-pane").hidden = !thread;
-  $("transcript-pane").hidden = thread;
-  $("tab-thread").classList.toggle("active", thread);
-  $("tab-transcript").classList.toggle("active", !thread);
-  $("tab-thread").setAttribute("aria-selected", thread ? "true" : "false");
-  $("tab-transcript").setAttribute("aria-selected", thread ? "false" : "true");
+  for (const pane of panes) {
+    const current = pane === name;
+    $(pane + "-pane").hidden = !current;
+    $(pane === "artifacts" ? "tab-artifacts" : "tab-" + pane).classList.toggle("active", current);
+    $(pane === "artifacts" ? "tab-artifacts" : "tab-" + pane).setAttribute("aria-selected", current ? "true" : "false");
+  }
 }
 
 async function signOut() {
@@ -259,6 +267,9 @@ async function openSession(id) {
   $("session").hidden = false;
   $("events").textContent = "";
   $("transcript").textContent = "";
+  $("artifact-list").textContent = "";
+  $("artifact-preview").textContent = "";
+  state.artifactPath = null;
   state.draft = null;
   state.toolCalls = new Map();
   showPane("thread");
@@ -373,6 +384,7 @@ function handlePayload(payload) {
           closeSocket();
           loadSessions().catch(() => {});
           if (state.pane === "transcript") loadTranscript();
+          if (state.pane === "artifacts") loadArtifacts();
         }
       }
       break;
@@ -477,17 +489,20 @@ async function sendMessage(text) {
 // `mayfly transcript` prints.
 async function loadTranscript() {
   if (!state.current) return;
+  const id = state.current;
   const box = $("transcript");
   box.textContent = "";
   box.appendChild(el("p", "empty-note", "Loading transcript…"));
   let data;
   try {
-    data = await api("/api/v1/sessions/" + encodeURIComponent(state.current) + "/transcript");
+    data = await api("/api/v1/sessions/" + encodeURIComponent(id) + "/transcript");
   } catch (err) {
+    if (state.current !== id) return;
     box.textContent = "";
     box.appendChild(el("p", "empty-note", "Transcript is not available yet: " + err.message));
     return;
   }
+  if (state.current !== id) return;
   box.textContent = "";
   const head = el("div", "transcript-head");
   const bits = [];
@@ -522,6 +537,114 @@ async function loadTranscript() {
   });
 }
 
+// formatBytes renders a file size for the file list.
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return "";
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KiB";
+  return (bytes / (1024 * 1024)).toFixed(1) + " MiB";
+}
+
+// preferredFile picks the file the Artifacts tab opens first: the usual
+// post-session write-ups, then any Markdown, then any text file. A binary file
+// is never auto-selected.
+function preferredFile(files) {
+  const rank = (name) => {
+    const base = name.split("/").pop();
+    if (["postmortem.md", "review.md", "investigation.md"].includes(base)) return 0;
+    if (base.endsWith(".md")) return 1;
+    if (/\.(txt|log|json|jsonl|ya?ml|toml|csv|sh|py|go|js|ts|html|css)$/.test(base)) return 2;
+    return 9;
+  };
+  const ranked = files.slice().sort((a, b) => rank(a.path) - rank(b.path) || a.path.localeCompare(b.path));
+  return ranked.length && rank(ranked[0].path) < 9 ? ranked[0].path : null;
+}
+
+// loadArtifacts lists the workspace files of the current session and opens the
+// best preview. The stale-session guard (`const id = state.current`) stops a
+// reply for a session the reader left from painting the new one.
+async function loadArtifacts() {
+  if (!state.current) return;
+  const id = state.current;
+  const list = $("artifact-list");
+  const preview = $("artifact-preview");
+  list.textContent = "";
+  list.appendChild(el("p", "empty-note", "Loading files…"));
+  let data;
+  try {
+    data = await api("/api/v1/sessions/" + encodeURIComponent(id) + "/artifact/files");
+  } catch (err) {
+    if (state.current !== id) return;
+    list.textContent = "";
+    list.appendChild(el("p", "empty-note", "Files are not available yet: " + err.message));
+    preview.textContent = "";
+    preview.appendChild(el("p", "empty-note", "The session bundle appears after it ends."));
+    return;
+  }
+  if (state.current !== id) return;
+  const files = data.files || [];
+  list.textContent = "";
+  if (!files.length) {
+    list.appendChild(el("p", "empty-note", "The workspace is empty."));
+    preview.textContent = "";
+    preview.appendChild(el("p", "empty-note", "This session stored no workspace files."));
+    return;
+  }
+  for (const file of files) {
+    const row = el("button", "artifact-item", null);
+    row.type = "button";
+    row.appendChild(el("span", "artifact-name", file.path));
+    row.appendChild(el("span", "artifact-size", formatBytes(file.size)));
+    if (file.path === state.artifactPath) row.classList.add("active");
+    row.addEventListener("click", () => selectArtifact(id, file.path));
+    list.appendChild(row);
+  }
+  const keep = state.artifactPath && files.some((f) => f.path === state.artifactPath);
+  const target = keep ? state.artifactPath : preferredFile(files);
+  if (target) {
+    await selectArtifact(id, target);
+  } else if (!state.artifactPath) {
+    preview.textContent = "";
+    preview.appendChild(el("p", "empty-note", "Select a file to preview it."));
+  }
+}
+
+// selectArtifact loads one workspace file and renders it as text. Content is
+// always assigned with textContent, so a bundle that carries markup cannot run.
+async function selectArtifact(id, path) {
+  state.artifactPath = path;
+  for (const row of $("artifact-list").querySelectorAll(".artifact-item")) {
+    row.classList.toggle("active", row.querySelector(".artifact-name").textContent === path);
+  }
+  const preview = $("artifact-preview");
+  preview.textContent = "";
+  preview.appendChild(el("p", "empty-note", "Loading " + path + "…"));
+  let file;
+  try {
+    file = await api("/api/v1/sessions/" + encodeURIComponent(id) +
+      "/artifact/file?path=" + encodeURIComponent(path));
+  } catch (err) {
+    if (state.current !== id) return;
+    preview.textContent = "";
+    preview.appendChild(el("p", "empty-note", "Cannot read " + path + ": " + err.message));
+    return;
+  }
+  if (state.current !== id) return;
+  preview.textContent = "";
+  const head = el("div", "artifact-head");
+  head.appendChild(el("span", "artifact-title", file.path));
+  head.appendChild(el("span", "artifact-size", formatBytes(file.size)));
+  preview.appendChild(head);
+  if (file.binary) {
+    preview.appendChild(el("p", "empty-note", "This file is binary, so it is not shown. Use the Artifact button to download the bundle and read it locally."));
+    return;
+  }
+  if (file.truncated) {
+    preview.appendChild(el("p", "empty-note", "This preview stops at 2 MiB. Use the Artifact button to download the whole file."));
+  }
+  preview.appendChild(el("pre", "artifact-text", file.content || ""));
+}
+
 async function downloadArtifact() {
   if (!state.current) return;
   const res = await fetch("/api/v1/sessions/" + encodeURIComponent(state.current) + "/artifact", {
@@ -548,6 +671,10 @@ function bindUI() {
   $("tab-transcript").addEventListener("click", () => {
     showPane("transcript");
     loadTranscript();
+  });
+  $("tab-artifacts").addEventListener("click", () => {
+    showPane("artifacts");
+    loadArtifacts();
   });
   $("refresh").addEventListener("click", () => { loadSessions().catch((e) => toast(e.message)); });
 

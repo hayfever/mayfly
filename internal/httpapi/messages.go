@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/hayfever/mayfly/internal/broker"
@@ -18,7 +19,13 @@ import (
 // reads its endpoints from session.json, and once at /v1/messages, which is
 // what Claude Code calls when ANTHROPIC_BASE_URL points at the control plane.
 func (s *Server) anthropicMessages(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.mgr.SessionIDForToken(bearerToken(r))
+	// A harness that speaks the Anthropic API sends its key as x-api-key, so
+	// that header is the fallback when no bearer token is present.
+	token := bearerToken(r)
+	if token == "" {
+		token = strings.TrimSpace(r.Header.Get("x-api-key"))
+	}
+	id, ok := s.mgr.SessionIDForToken(token)
 	if !ok {
 		writeInternalError(w, http.StatusUnauthorized, "unauthorized")
 		return

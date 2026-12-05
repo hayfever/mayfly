@@ -145,7 +145,7 @@ The local backend ignores `harness`, `image`, `command`, and `args`; it runs `ru
 
 ## Selecting Pi
 
-Build one agent image that contains Mayfly and a Pi adapter at `/opt/mayfly/harnesses/pi`. Then declare the agent:
+Build one agent image that contains Mayfly and the Pi adapter at `/opt/mayfly/harnesses/pi`, built from `cmd/mayfly-harness-pi`. Then declare the agent:
 
 ```yaml
 agents:
@@ -164,7 +164,7 @@ Add the manifest under `agents.dirs` and restart `mayflyd`:
 ./bin/mayfly run --agent pi --prompt "Fix the failing deploy"
 ```
 
-[examples/pi-agent/agent.yaml](../examples/pi-agent/agent.yaml) shows the shape. It is not loaded by default.
+[examples/pi-agent](../examples/pi-agent/README.md) has the manifest and the Dockerfile. The manifest is not loaded by default.
 
 The adapter is responsible for the session contract: read `session.json` and `MAYFLY_SESSION_TOKEN`, consume the inbox, emit events, use the LLM/MCP proxies, write the workspace, upload the artifact, and finalize.
 
@@ -242,13 +242,19 @@ Do not run arbitrary agent code in `mayflyd`.
 A popular coding agent is a harness executable in the session image, not a
 reimplementation. It reads `session.json`, keeps its own loop, and reaches the
 control plane through the same session token as the built-in loop. Three
-adapters ship as examples:
+adapters ship, each with a Dockerfile:
 
-| Harness | Speaks | Endpoint it points at |
-|---|---|---|
-| `pi` | OpenAI chat completions | `session.json` `llm_base_url`, already the broker |
-| `claude` | Anthropic Messages API | `ANTHROPIC_BASE_URL` = the control plane, `POST /v1/messages` |
-| `codex` | OpenAI chat completions | `OPENAI_BASE_URL` = the control plane, `POST /internal/v1/llm/chat/completions` |
+| Harness | Speaks | Adapter | Endpoint it points at |
+|---|---|---|---|
+| `claude` | Anthropic Messages API | `cmd/mayfly-harness-claude` | `ANTHROPIC_BASE_URL` = the control plane, `POST /v1/messages` |
+| `codex` | OpenAI Responses API | `cmd/mayfly-harness-codex` | `OPENAI_BASE_URL` = the control plane, `POST /v1/responses` |
+| `pi` | OpenAI chat completions | `cmd/mayfly-harness-pi` | `session.json` `llm_base_url`, already the broker |
+
+Each adapter is a Go program that reads `session.json` and
+`MAYFLY_SESSION_TOKEN`, drives the vendor CLI, translates its output into thread
+events, exports the bundle through `internal/harnesskit`, and finalizes. Build
+it in the agent image; `examples/claude-code`, `examples/codex`, and
+`examples/pi-agent` carry the Dockerfiles.
 
 ### Why `/v1/messages` exists
 
@@ -304,6 +310,23 @@ builds for the built-in loop: the agent persona, the runtime facts, and every
 selected skill body. It translates the JSON stream into `assistant_message`,
 `tool_call`, and `tool_result` events, watches the inbox for a close request,
 and calls `harnesskit.Finalize`.
+
+The adapter maps the session's MCP servers to Claude Code's own configuration:
+
+- When `mcp_servers` is non-empty, it writes a JSON document with a top-level
+  `mcpServers` map to a mode 0600 file in the temp directory and passes that
+  path as `--mcp-config`. The file is removed when the run ends. It is never
+  written to the workspace or the artifacts directory, so the session token it
+  carries is never bundled.
+- An `http` server becomes `{"type":"http","url":"<platform_url>/internal/v1/mcp/<name>","headers":{"Authorization":"Bearer <session token>"}}`.
+  Claude Code reaches the control plane's per-session MCP route, and the
+  gateway adds the upstream credentials.
+- A `stdio` server becomes `{"type":"stdio","command":<command>,"args":<args>,"env":<env>}`.
+  Claude Code starts it inside the session.
+- When `allowShell` is false, the adapter passes `--disallowedTools Bash`.
+  Claude Code's built-in Bash tool bypasses the tool gateway, so this is the
+  only way the manifest's shell prohibition reaches it.
+
 [examples/claude-code](../examples/claude-code/README.md) has the Dockerfile
 and the build steps.
 
@@ -314,15 +337,27 @@ limitation in [README.md](../README.md#known-limitations).
 
 ### Codex
 
-Codex speaks the OpenAI chat-completions API, which is the broker's native
-shape, but only on a build that still allows `wire_api = "chat"`. Codex 0.169
-and later accept only the Responses API for a custom provider and reject that
-setting at startup, so those builds cannot reach the broker at all.
+Codex 0.169 and later accept only the OpenAI Responses API for a custom
+provider, so the control plane serves that shape at `POST /v1/responses`. The
+broker translates the Responses request into one chat-completions call for the
+session's model and translates the answer back, including the streamed event
+sequence.
 
-[examples/codex](../examples/codex/README.md) therefore ships the manifest and
-the two supported paths: a pinned chat-completions build pointed at the broker,
-or a Responses-to-chat translator in front of it, as LiteLLM sits in front of a
-provider in [providers.md](providers.md). No adapter is committed.
+An adapter at `/opt/mayfly/harnesses/codex` writes a private `CODEX_HOME` with
+`config.toml` and `AGENTS.md`, sets `model_provider = "mayfly"` against
+`<platform_url>/v1` with `wire_api = "responses"`, runs `codex exec --json`,
+translates the JSONL into thread events, and finalizes the bundle.
+[examples/codex](../examples/codex/README.md) has the manifest and the
+Dockerfile; the adapter source is `cmd/mayfly-harness-codex`.
+
+### Pi
+
+Pi speaks the OpenAI chat-completions API, which is the broker's native shape,
+so it needs no translation. An adapter at `/opt/mayfly/harnesses/pi` sets
+`OPENAI_BASE_URL` to the session's `llm_base_url` and `OPENAI_API_KEY` to
+`MAYFLY_SESSION_TOKEN`, runs Pi, and exports the bundle.
+[examples/pi-agent](../examples/pi-agent/README.md) has the manifest and the
+Dockerfile; the adapter source is `cmd/mayfly-harness-pi`.
 
 ## Failure behavior
 
@@ -340,7 +375,7 @@ Set `runtime.image_pull_secrets` to the names of registry Secrets in the session
 
 [examples/agents/triage.yaml](../examples/agents/triage.yaml) selects the built-in runtime, the `incident-triage` skill, and a small `runtime.config` block. The local overlay mounts it at `/etc/mayfly-agents`.
 
-[examples/pi-agent/agent.yaml](../examples/pi-agent/agent.yaml) shows an alternate harness with command, args, env, and config.
+[examples/pi-agent](../examples/pi-agent/README.md) shows an alternate harness with command, args, env, and config, plus its adapter and Dockerfile.
 
 ```bash
 ./bin/mayfly run --agent triage --prompt "Why did the deploy fail?"

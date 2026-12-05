@@ -1,9 +1,13 @@
 # This manifest is not loaded by the default configurations. It shows how to
-# select a Pi harness that exists inside the agent image as `--agent pi`.
+# select the committed Pi harness that lives inside the agent image as
+# /opt/mayfly/harnesses/pi.
 #
-# 1. Build an agent image that contains /opt/mayfly/harnesses/pi.
+# 1. Build the agent image from examples/pi-agent/Dockerfile.
 # 2. Add this directory (or this file) under agents.dirs.
 # 3. Restart mayflyd.
+#
+# The adapter drives `pi --mode json`, so runtime.args stays empty. A close
+# request cancels Pi; a one-shot run cannot take a second prompt.
 schemaVersion: 1
 name: acme/pi-agent
 version: 0.1.0
@@ -18,9 +22,7 @@ agents:
       - incident-triage
     runtime:
       protocol: 1
-      args: ["--mode", "rpc"]
-      env:
-        PI_LOG_LEVEL: info
       config:
+        # The adapter passes this to Pi as --thinking. Pi clamps it to the
+        # model's supported levels.
         thinking: high
-        maxTurns: 80

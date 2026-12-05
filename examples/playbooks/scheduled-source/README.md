@@ -155,7 +155,15 @@ version: 1
 server:
   addr: ":8080"
   public_url: "http://localhost:8080"
-  token_env: MAYFLY_API_TOKEN
+  tokens:
+    - name: local
+      scopes: [admin]
+      secret_env: MAYFLY_API_TOKEN
+llm:
+  # `make run-local` starts llmstub on this address.
+  base_url: http://localhost:9099/v1
+  model: stub
+  allow_models: [stub]
 runtime:
   backend: local
   agent_binary: ./bin/mayfly-agent
@@ -185,7 +193,7 @@ without waiting for a change, run the schedule by hand against a stub that
 returns `changed`:
 
 ```bash
-FIRECRAWL_API_KEY=... ./bin/mayflyd --config examples/playbooks/scheduled-source/config.yaml
+FIRECRAWL_API_KEY=... ./bin/mayflyd -config scheduled-check.yaml
 curl -sS -X POST http://localhost:8080/api/v1/schedules/watch-pricing/run \
   -H "Authorization: Bearer $MAYFLY_API_TOKEN"
 ```

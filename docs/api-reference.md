@@ -15,6 +15,8 @@ Generated from api/openapi.yaml by `go run ./hack/apidoc`. Do not edit.
 | `POST` | `/api/v1/sessions/{id}/close` | `closeSession` | `sessions:write` | Request a graceful close |
 | `POST` | `/api/v1/sessions/{id}/attach-ticket` | `createAttachTicket` | `sessions:write` | Issue a one-time WebSocket ticket |
 | `GET` | `/api/v1/sessions/{id}/artifact` | `downloadSessionArtifact` | `sessions:read` | Download the session bundle |
+| `GET` | `/api/v1/sessions/{id}/artifact/files` | `listSessionArtifactFiles` | `sessions:read` | List the files the session stored |
+| `GET` | `/api/v1/sessions/{id}/artifact/file` | `getSessionArtifactFile` | `sessions:read` | Read one stored file |
 | `GET` | `/api/v1/sessions/{id}/transcript` | `getSessionTranscript` | `sessions:read` | Read the session transcript |
 | `GET` | `/api/v1/sessions/{id}/ws` | `attachSessionWebSocket` | none | Attach to the session thread |
 
@@ -228,6 +230,62 @@ Responses:
 | 403 | The token does not carry the scope the operation requires, or a mutating request that used the session cookie failed the CSRF check. | `Error` |
 | 404 | The object or route does not exist. | `Error` |
 | 429 | A rate limit or capacity limit is reached, including too many failed authentications from one client. `Retry-After` is set. | `Error` |
+
+### listSessionArtifactFiles
+
+`GET /api/v1/sessions/{id}/artifact/files`
+
+Returns the regular files the runtime archived from the agent workspace under `files/`,
+with the prefix removed. Entries are sorted by path and capped at 2000. The route
+answers `404` until finalize has stored the bundle, and it reads the artifact first, so
+a session whose record `sessions.retention` pruned still lists files while its bundle
+exists. Directories and symlinks are not listed.
+
+Parameters:
+
+| Name | In | Required | Type |
+| --- | --- | --- | --- |
+| id | path | yes | `string` |
+
+Responses:
+
+| Status | Description | Schema |
+| --- | --- | --- |
+| 200 | The workspace file index. | `ArtifactFileList` |
+| 401 | The caller is not authenticated: a missing, unknown, or expired token, an invalid webhook signature, or an invalid attach ticket. | `Error` |
+| 403 | The token does not carry the scope the operation requires, or a mutating request that used the session cookie failed the CSRF check. | `Error` |
+| 404 | The object or route does not exist. | `Error` |
+| 429 | A rate limit or capacity limit is reached, including too many failed authentications from one client. `Retry-After` is set. | `Error` |
+| 502 | A dependency is not available. | `Error` |
+
+### getSessionArtifactFile
+
+`GET /api/v1/sessions/{id}/artifact/file`
+
+Returns one workspace file from the session bundle. The file is bounded: a larger file
+sets `truncated` and carries its first 2 MiB. A binary file sets `binary` and omits
+`content`, because the preview is text only. Download the bundle for the full bytes. The
+route answers `400` for a missing or unsafe `path`, and `404` when the file, the
+artifact, or the session is missing.
+
+Parameters:
+
+| Name | In | Required | Type |
+| --- | --- | --- | --- |
+| id | path | yes | `string` |
+| path | query | yes | `string` |
+
+Responses:
+
+| Status | Description | Schema |
+| --- | --- | --- |
+| 200 | The file or a bounded preview of it. | `ArtifactFileContent` |
+| 400 | The request is not valid. | `Error` |
+| 401 | The caller is not authenticated: a missing, unknown, or expired token, an invalid webhook signature, or an invalid attach ticket. | `Error` |
+| 403 | The token does not carry the scope the operation requires, or a mutating request that used the session cookie failed the CSRF check. | `Error` |
+| 404 | The object or route does not exist. | `Error` |
+| 429 | A rate limit or capacity limit is reached, including too many failed authentications from one client. `Retry-After` is set. | `Error` |
+| 502 | A dependency is not available. | `Error` |
 
 ### getSessionTranscript
 

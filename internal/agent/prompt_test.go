@@ -1,10 +1,10 @@
 package agent
 
 import (
-	"github.com/hayfever/mayfly/internal/harnesskit"
 	"strings"
 	"testing"
 
+	"github.com/hayfever/mayfly/internal/harnesskit"
 	"github.com/hayfever/mayfly/internal/sessioncfg"
 )
 

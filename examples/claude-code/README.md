@@ -15,13 +15,42 @@ harness executable. It:
 2. runs `claude -p <prompt> --output-format stream-json --verbose` with
    `ANTHROPIC_BASE_URL` set to the control plane and `ANTHROPIC_AUTH_TOKEN` set
    to the session token,
-3. translates the `stream-json` lines into `assistant_message`, `tool_call`,
+3. passes the session's MCP servers with `--mcp-config` and denies the built-in
+   Bash tool with `--disallowedTools Bash` when `allowShell` is false,
+4. translates the `stream-json` lines into `assistant_message`, `tool_call`,
    `tool_result`, and `error` thread events,
-4. exports the bundle and calls `/finalize`.
+5. records the initial prompt and the model-visible messages in
+   `conversation.jsonl`,
+6. exports the bundle and calls `/finalize`.
 
 The session prompt is the agent manifest's prompt plus the environment and
 skills block the control plane rendered, so Claude Code sees the same
 instructions the built-in loop would.
+
+## MCP servers and shell access
+
+`cfg.mcp_servers` lists the servers the session may use. Claude Code reads its
+server definitions from a JSON file, so the adapter builds one when the list is
+not empty:
+
+- The document has a top-level `mcpServers` map keyed by server name.
+- An `http` server becomes `{"type":"http","url":"<platform_url>/internal/v1/mcp/<name>","headers":{"Authorization":"Bearer <session token>"}}`.
+  The URL is the control plane's per-session MCP route, which checks the grant
+  and adds the upstream headers. Claude Code never dials the upstream and never
+  holds its credentials.
+- A `stdio` server becomes `{"type":"stdio","command":<command>,"args":<args>,"env":<env>}`.
+  Claude Code starts it inside the session container.
+- The file is written with mode 0600 in the temp directory and removed when the
+  run ends. It carries the session token, so it is never written to the
+  workspace or the artifact directory the bundle exports.
+
+The manifest's `allowShell` decides whether Claude Code may run shell commands.
+When it is false, the adapter passes `--disallowedTools Bash`. The built-in Bash
+tool does not call the tool gateway, so the adapter must deny it here; the
+gateway setting alone does not reach Claude Code.
+
+`allowShell: true` in [agent.yaml](agent.yaml) keeps Bash available for the
+example agent. Set it to false for an agent that must not run shell commands.
 
 ## The agent manifest
 

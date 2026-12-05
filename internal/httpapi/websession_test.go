@@ -598,6 +598,11 @@ func TestWebBundleHasNoTokenStorage(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `id="token-input"`) {
 		t.Fatalf("index status = %d body=%s", rec.Code, rec.Body.String())
 	}
+	for _, required := range []string{`id="tab-artifacts"`, `id="artifacts-pane"`, `id="artifact-list"`, `id="artifact-preview"`} {
+		if !strings.Contains(rec.Body.String(), required) {
+			t.Errorf("index does not contain %q", required)
+		}
+	}
 
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/app.js", nil))
@@ -610,7 +615,16 @@ func TestWebBundleHasNoTokenStorage(t *testing.T) {
 			t.Errorf("app.js still contains %q", forbidden)
 		}
 	}
-	for _, required := range []string{`localStorage.removeItem("mayfly.token")`, `/api/v1/auth/session`, `X-Mayfly-CSRF`, `/transcript`, `loadTranscript`} {
+	for _, required := range []string{
+		`localStorage.removeItem("mayfly.token")`,
+		`/api/v1/auth/session`,
+		`X-Mayfly-CSRF`,
+		`/transcript`,
+		`loadTranscript`,
+		`/artifact/files`,
+		`/artifact/file?path=`,
+		`loadArtifacts`,
+	} {
 		if !strings.Contains(script, required) {
 			t.Errorf("app.js does not contain %q", required)
 		}

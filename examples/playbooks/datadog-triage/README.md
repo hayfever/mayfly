@@ -2,8 +2,7 @@
 
 A Datadog monitor fires. Mayfly starts one triage session per alert, the agent
 investigates with the tools you granted it, and the session ends with a
-`postmortem.html` and `postmortem.md` in an artifact bundle. Nothing runs
-between alerts.
+`postmortem.md` in an artifact bundle. Nothing runs between alerts.
 
 This playbook is the reference end-to-end setup: a webhook trigger, an agent
 manifest, a skill, one tool grant, and the command that proves the path.
@@ -17,9 +16,9 @@ manifest, a skill, one tool grant, and the command that proves the path.
 
 ## 1. Declare the agent
 
-Copy [triage.yaml](../agents/triage.yaml) into the directory named by
-`agents.dirs`, then add the incident response skill next to the other skills.
-The manifest below is the same agent with the trigger bound to it:
+Copy [agent.yaml](agent.yaml) into the directory named by `agents.dirs`, then
+add the incident response skill next to the other skills. The manifest below is
+the bundle, in full, with the same agent it declares:
 
 ```yaml
 # examples/playbooks/datadog-triage/agent.yaml
@@ -39,6 +38,7 @@ agents:
       - github
     allowShell: true
     maxSteps: 60
+    maxLLMRequests: 40
     runtime:
       config:
         # Read by an alternate harness from session.json; ignored by the

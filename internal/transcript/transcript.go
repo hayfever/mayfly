@@ -76,7 +76,7 @@ func Read(r io.Reader) (Bundle, error) {
 		conversation bool
 	)
 	tr := tar.NewReader(gz)
-	for !(sessionSeen && conversation) {
+	for !sessionSeen || !conversation {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
@@ -131,14 +131,7 @@ func decodeSession(r io.Reader) (Session, error) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return Session{}, fmt.Errorf("decode session.json: %w", err)
 	}
-	return Session{
-		ID:        s.ID,
-		Agent:     s.Agent,
-		Model:     s.Model,
-		Title:     s.Title,
-		System:    s.System,
-		CreatedAt: s.CreatedAt,
-	}, nil
+	return Session(s), nil
 }
 
 func decodeConversation(r io.Reader) ([]llm.Message, error) {

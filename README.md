@@ -185,7 +185,7 @@ curl -sS http://localhost:8080/hooks/generic \
 The queue worker starts the session within a few seconds. `./bin/mayfly ls`
 shows it once the runtime connects.
 
-Open <http://localhost:8080> for the web UI and paste the token in Settings. The UI keeps a session cookie, not the token; a control-plane restart signs the browser out.
+Open <http://localhost:8080> for the web UI and paste the token in Settings. The UI keeps a session cookie, not the token; a control-plane restart signs the browser out. Its Thread tab streams a live session, its Transcript tab reads the stored conversation, and its Artifacts tab browses the workspace files the bundle holds after the session ends.
 
 Close and download:
 
@@ -254,16 +254,17 @@ See [docs/configuration.md](docs/configuration.md) and the examples:
 - [deploy/k8s/base/configmap.yaml](deploy/k8s/base/configmap.yaml): Kubernetes, OpenAI-compatible LLM, signed generic webhook.
 
 Third-party coding agents as the harness, keeping Mayfly's isolation, budget,
-and bundle:
+and bundle. Each ships a working adapter and a Dockerfile:
 
-- [examples/claude-code](examples/claude-code/README.md): Claude Code through the Anthropic Messages endpoint at `POST /v1/messages`.
-- [examples/pi-agent](examples/pi-agent/README.md): Pi against the broker's native chat-completions API.
-- [examples/codex](examples/codex/README.md): Codex, on a build that still speaks chat completions.
+- [examples/claude-code](examples/claude-code/README.md): Claude Code through the Anthropic Messages endpoint at `POST /v1/messages`, adapter in `cmd/mayfly-harness-claude`.
+- [examples/codex](examples/codex/README.md): Codex through the Responses endpoint at `POST /v1/responses`, adapter in `cmd/mayfly-harness-codex`.
+- [examples/pi-agent](examples/pi-agent/README.md): Pi against the broker's native chat-completions API, adapter in `cmd/mayfly-harness-pi`.
 
 End-to-end playbooks, each a bundle, a skill, and a trigger or schedule:
 
 - [examples/playbooks/datadog-triage](examples/playbooks/datadog-triage/README.md): a Datadog alert starts a triage session that writes a postmortem.
 - [examples/playbooks/github-review](examples/playbooks/github-review/README.md): a pull request starts a review session that writes `review.md`.
+- [examples/playbooks/memory-mcp](examples/playbooks/memory-mcp/README.md): a session reads and writes an external Memory MCP server through the gateway.
 - [examples/playbooks/scheduled-source](examples/playbooks/scheduled-source/README.md): a watched page changes and a schedule starts an investigation.
 
 Agents, MCP servers, and skills are selected per session or defaulted globally:
@@ -297,7 +298,7 @@ Mayfly is `1.0.0-rc.5` and single-tenant. The public surface freezes at 1.0.0, a
 - Single tenant: shared bearer tokens with scopes, no SSO or per-user authorization. Put it behind TLS and an authenticated ingress.
 - The local backend runs child processes with no isolation. Use it only for development.
 - Claude and Bedrock go through LiteLLM; there are no native Anthropic or Bedrock clients.
-- An alternate harness keeps its own agent loop. Its built-in tools run inside the session container and are outside the tool ledger; only the model calls it makes through `/v1/messages` or the chat-completions broker are charged. Claude Code, Codex, and Pi examples are in [`examples/`](examples/).
+- An alternate harness keeps its own agent loop. Its built-in tools run inside the session container and are outside the tool ledger; only the model calls it makes through `/v1/messages`, `/v1/responses`, or the chat-completions broker are charged. Claude Code, Codex, and Pi adapters ship in `cmd/` with examples in [`examples/`](examples/).
 - Built-in tools are outside the tool ledger: a `run_command` that was running when its container died can run again. An alternate harness bypasses the gateway and its ledger.
 - Plugins are trusted operator code, sandboxed only by the pod security context.
 - Hardening still open before 1.0.0 is tracked in the [1.0.0 milestone](https://github.com/hayfever/mayfly/milestone/1).

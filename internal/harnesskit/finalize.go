@@ -159,7 +159,7 @@ func Finalize(ctx context.Context, client *platformclient.Client, cfg sessioncfg
 		finalStatus = model.StatusFailed
 		errMsg = runErr.Error()
 	}
-	return client.Finalize(ctx, finalStatus, status, errMsg)
+	return client.Finalize(ctx, finalStatus, reason, errMsg)
 }
 
 // reportFailure records why the export failed and reports the session failed.

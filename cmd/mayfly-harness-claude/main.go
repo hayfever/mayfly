@@ -11,24 +11,32 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
-	"errors"
-
 	"github.com/hayfever/mayfly/internal/harnesskit"
+	"github.com/hayfever/mayfly/internal/llm"
 	"github.com/hayfever/mayfly/internal/model"
 	"github.com/hayfever/mayfly/internal/platformclient"
 	"github.com/hayfever/mayfly/internal/sessioncfg"
 )
 
 func main() {
+	os.Exit(runMain())
+}
+
+// runMain runs one session and returns the process exit code. It returns
+// instead of calling os.Exit so a deferred cleanup always runs.
+func runMain() int {
 	configPath := flag.String("config", os.Getenv("MAYFLY_CONFIG"), "path to session.json")
 	binary := flag.String("claude", envOr("CLAUDE_BINARY", "claude"), "Claude Code executable")
 	flag.Parse()
@@ -39,21 +47,21 @@ func main() {
 	cfgPath := *configPath
 	if cfgPath == "" {
 		logger.Error("no session config path: set --config or MAYFLY_CONFIG")
-		os.Exit(2)
+		return 2
 	}
 	cfg, err := harnesskit.LoadConfig(cfgPath)
 	if err != nil {
 		logger.Error("load session config", "error", err)
-		os.Exit(2)
+		return 2
 	}
 	if err := harnesskit.Prepare(cfg); err != nil {
 		logger.Error("prepare session directories", "error", err)
-		os.Exit(2)
+		return 2
 	}
 	token := os.Getenv(sessioncfg.EnvToken)
 	if token == "" {
 		logger.Error("MAYFLY_SESSION_TOKEN is not set")
-		os.Exit(2)
+		return 2
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -64,15 +72,38 @@ func main() {
 	events, err := harnesskit.OpenEventLog(cfg.ArtifactsDir + "/events.jsonl")
 	if err != nil {
 		logger.Error("open event log", "error", err)
-		os.Exit(2)
+		return 2
 	}
 	defer func() { _ = events.Close() }()
 	conv, err := harnesskit.OpenConversation(cfg.ArtifactsDir + "/conversation.jsonl")
 	if err != nil {
 		logger.Error("open conversation log", "error", err)
-		os.Exit(2)
+		return 2
 	}
 	defer func() { _ = conv.Close() }()
+
+	// Claude Code receives the prompt as its -p argument, so it is not in the
+	// stream it writes back. Record it first or the transcript starts at the
+	// first assistant turn and the user request is missing from the bundle.
+	if cfg.Prompt != "" {
+		if err := conv.Append(llm.Message{Role: "user", Content: cfg.Prompt}); err != nil {
+			logger.Warn("record prompt", "error", err)
+		}
+	}
+
+	// Claude Code reads its MCP servers from a JSON file. The file holds the
+	// session token in an Authorization header, so it lives in the temp
+	// directory and is removed when the run ends; it must never reach the
+	// workspace or the exported bundle.
+	mcpConfigPath := ""
+	if len(cfg.MCPServers) > 0 {
+		mcpConfigPath, err = writeMCPConfig(cfg, token)
+		if err != nil {
+			logger.Error("write mcp config", "error", err)
+			return 2
+		}
+		defer func() { _ = os.Remove(mcpConfigPath) }()
+	}
 
 	// The inbox carries a close request from the control plane (the web button,
 	// POST /close, or a TTL expiry). Claude Code runs one prompt to completion,
@@ -84,7 +115,7 @@ func main() {
 	closed := make(chan string, 1)
 	go watchInbox(runCtx, client, closed, cancelRun, logger)
 
-	runErr := run(runCtx, cfg, client, events, conv, *binary, logger)
+	runErr := run(runCtx, cfg, client, events, conv, *binary, mcpConfigPath, logger)
 	reason := "closed"
 	select {
 	case reason = <-closed:
@@ -105,8 +136,9 @@ func main() {
 	}
 	if runErr != nil {
 		logger.Error("session failed", "error", runErr)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 // watchInbox waits for a control close and reports its reason. Claude Code is a
@@ -138,8 +170,74 @@ func watchInbox(ctx context.Context, client *platformclient.Client, closed chan<
 	}
 }
 
+// mcpServerConfig is one entry of Claude Code's --mcp-config document. The
+// fields not used by a transport stay empty and are omitted.
+type mcpServerConfig struct {
+	Type    string            `json:"type"`
+	URL     string            `json:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Command string            `json:"command,omitempty"`
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+}
+
+// mcpConfigDocument builds the JSON Claude Code reads from --mcp-config. An
+// HTTP server is reached through the control plane's per-session MCP proxy, so
+// Claude Code never dials the upstream and never holds its credentials. A stdio
+// server is started by Claude Code inside the session from its configured
+// command.
+func mcpConfigDocument(cfg sessioncfg.Config, token string) ([]byte, error) {
+	servers := make(map[string]mcpServerConfig, len(cfg.MCPServers))
+	for _, s := range cfg.MCPServers {
+		switch s.Transport {
+		case "http":
+			servers[s.Name] = mcpServerConfig{
+				Type: "http",
+				URL:  strings.TrimRight(cfg.PlatformURL, "/") + "/internal/v1/mcp/" + s.Name,
+				Headers: map[string]string{
+					"Authorization": "Bearer " + token,
+				},
+			}
+		case "stdio":
+			servers[s.Name] = mcpServerConfig{
+				Type:    "stdio",
+				Command: s.Command,
+				Args:    s.Args,
+				Env:     s.Env,
+			}
+		}
+	}
+	return json.Marshal(map[string]any{"mcpServers": servers})
+}
+
+// writeMCPConfig writes the --mcp-config document to a private file in the
+// temp directory and returns its path. The document carries the session token,
+// so the file is mode 0600 and never placed in the workspace or the artifacts
+// directory that the bundle exports.
+func writeMCPConfig(cfg sessioncfg.Config, token string) (string, error) {
+	doc, err := mcpConfigDocument(cfg, token)
+	if err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(os.TempDir(), "mayfly-mcp-*.json")
+	if err != nil {
+		return "", err
+	}
+	path := f.Name()
+	if _, err := f.Write(doc); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", err
+	}
+	return path, nil
+}
+
 // run starts Claude Code with the session prompt and streams its events.
-func run(ctx context.Context, cfg sessioncfg.Config, client *platformclient.Client, events *harnesskit.EventLog, conv *harnesskit.ConversationLog, binary string, logger *slog.Logger) error {
+func run(ctx context.Context, cfg sessioncfg.Config, client *platformclient.Client, events *harnesskit.EventLog, conv *harnesskit.ConversationLog, binary, mcpConfigPath string, logger *slog.Logger) error {
 	// The composed system prompt carries the agent persona, the runtime facts,
 	// and every selected skill body. Reuse the built-in loop's builder so a
 	// Claude session sees the same instructions it would.
@@ -154,6 +252,15 @@ func run(ctx context.Context, cfg sessioncfg.Config, client *platformclient.Clie
 	}
 	if model, _ := cfg.AgentConfig["model"].(string); model != "" {
 		args = append(args, "--model", model)
+	}
+	if mcpConfigPath != "" {
+		args = append(args, "--mcp-config", mcpConfigPath)
+	}
+	// The manifest decides whether the session may run shell commands. The
+	// gateway enforces it for its own tool; Claude Code's built-in Bash tool
+	// bypasses the gateway, so deny it here when the manifest does.
+	if !cfg.AllowShell {
+		args = append(args, "--disallowedTools", "Bash")
 	}
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = cfg.WorkspaceDir
@@ -200,17 +307,6 @@ func run(ctx context.Context, cfg sessioncfg.Config, client *platformclient.Clie
 		return fmt.Errorf("claude exited: %w", err)
 	}
 	return nil
-}
-
-// emit posts one event and mirrors it to the local log. A failed post is logged
-// and does not stop the harness: the tool call already happened, and the run
-// continues so the bundle still records it.
-func emit(ctx context.Context, client *platformclient.Client, events *harnesskit.EventLog, logger *slog.Logger, ev model.Event) {
-	ev.Time = time.Now().UTC()
-	if err := client.Emit(ctx, ev); err != nil {
-		logger.Warn("post event", "type", ev.Type, "error", err)
-	}
-	_ = events.Write(ev)
 }
 
 func envOr(key, fallback string) string {

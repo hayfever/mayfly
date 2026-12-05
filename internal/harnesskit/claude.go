@@ -218,40 +218,53 @@ func (c *ConversationLog) Close() error {
 }
 
 // MessagesFromClaudeLine returns the model-visible messages one stream-json
-// line stands for, so the bundle records the conversation. A text block is an
-// assistant message, a tool_use block is an assistant message carrying the
-// call, and a tool_result block is a tool message answering it.
+// line stands for, so the bundle records the conversation. The event type
+// decides the role: an assistant event carries assistant text and tool calls,
+// and a user event carries user text and tool results. A user event is not a
+// model turn, so its text must not be recorded as assistant text.
 func MessagesFromClaudeLine(line []byte) []llm.Message {
 	var ev claudeEvent
 	if err := json.Unmarshal(line, &ev); err != nil || ev.Message == nil {
 		return nil
 	}
 	var out []llm.Message
-	for _, block := range ev.Message.Content {
-		switch block.Type {
-		case "text":
-			if block.Text != "" {
-				out = append(out, llm.Message{Role: "assistant", Content: block.Text})
+	switch ev.Type {
+	case "assistant":
+		for _, block := range ev.Message.Content {
+			switch block.Type {
+			case "text":
+				if block.Text != "" {
+					out = append(out, llm.Message{Role: "assistant", Content: block.Text})
+				}
+			case "tool_use":
+				args := "{}"
+				if len(block.Input) > 0 {
+					args = string(block.Input)
+				}
+				out = append(out, llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{
+					ID:   block.ID,
+					Type: "function",
+					Function: llm.FunctionCall{
+						Name:      block.Name,
+						Arguments: args,
+					},
+				}}})
 			}
-		case "tool_use":
-			args := "{}"
-			if len(block.Input) > 0 {
-				args = string(block.Input)
+		}
+	case "user":
+		for _, block := range ev.Message.Content {
+			switch block.Type {
+			case "text":
+				if block.Text != "" {
+					out = append(out, llm.Message{Role: "user", Content: block.Text})
+				}
+			case "tool_result":
+				out = append(out, llm.Message{
+					Role:       "tool",
+					ToolCallID: block.ToolUseID,
+					Content:    toolResultContent(block.Content),
+				})
 			}
-			out = append(out, llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{
-				ID:   block.ID,
-				Type: "function",
-				Function: llm.FunctionCall{
-					Name:      block.Name,
-					Arguments: args,
-				},
-			}}})
-		case "tool_result":
-			out = append(out, llm.Message{
-				Role:       "tool",
-				ToolCallID: block.ToolUseID,
-				Content:    toolResultContent(block.Content),
-			})
 		}
 	}
 	return out

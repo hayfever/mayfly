@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -170,6 +171,39 @@ func TestAnthropicStreamShape(t *testing.T) {
 	body := rec.body.String()
 	if !strings.Contains(body, `"stop_reason":"end_turn"`) {
 		t.Fatalf("stream has no stop reason:\n%s", body)
+	}
+}
+
+// TestAnthropicForcedToolChoice covers the forced shape: a tool choice that
+// names a declared tool becomes the chat function choice, and one that names
+// no declared tool is dropped.
+func TestAnthropicForcedToolChoice(t *testing.T) {
+	tools := []anthropicTool{{Name: "read_file"}, {Name: "write_file"}}
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"declared", `{"type":"tool","name":"write_file"}`, `{"function":{"name":"write_file"},"type":"function"}`},
+		{"undeclared", `{"type":"tool","name":"run_shell"}`, ""},
+		{"empty name", `{"type":"tool"}`, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := translateToolChoice(json.RawMessage(c.raw), tools)
+			if string(got) != c.want {
+				t.Fatalf("tool_choice = %s, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// TestAnthropicForcedToolChoiceNeedsTools keeps a forced choice dropped when
+// the request declares no tools at all.
+func TestAnthropicForcedToolChoiceNeedsTools(t *testing.T) {
+	got := translateToolChoice(json.RawMessage(`{"type":"tool","name":"read_file"}`), nil)
+	if got != nil {
+		t.Fatalf("tool_choice = %s, want nil", got)
 	}
 }
 

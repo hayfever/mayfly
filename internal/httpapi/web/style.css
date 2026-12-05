@@ -254,6 +254,75 @@ main {
 .transcript .turn pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .transcript .empty-note { color: var(--muted); font-size: 13px; }
 
+/* The post-session Artifact Browser: a file list on the left and a text
+   preview on the right. */
+.artifacts {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.artifact-list {
+  width: 300px;
+  flex: none;
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+  overflow: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.artifact-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  padding: 6px 8px;
+  font: inherit;
+}
+.artifact-item:hover { background: var(--panel-2); }
+.artifact-item.active { background: var(--panel-2); border-color: var(--accent); }
+.artifact-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.artifact-size { color: var(--muted); font-size: 11px; flex: none; }
+.artifact-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 16px 18px;
+}
+.artifact-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.artifact-title {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 600;
+}
+.artifact-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.artifacts .empty-note, .artifact-preview .empty-note { color: var(--muted); font-size: 13px; }
+
 .composer {
   display: flex;
   gap: 10px;
@@ -300,4 +369,5 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
 @media (max-width: 760px) {
   .sidebar { width: 220px; }
   .grid { grid-template-columns: 1fr; }
+  .artifact-list { width: 190px; }
 }

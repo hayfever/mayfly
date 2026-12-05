@@ -44,6 +44,7 @@
         <nav class="tabs" role="tablist">
           <button id="tab-thread" class="tab active" role="tab" type="button" aria-controls="thread-pane" aria-selected="true">Thread</button>
           <button id="tab-transcript" class="tab" role="tab" type="button" aria-controls="transcript-pane" aria-selected="false">Transcript</button>
+          <button id="tab-artifacts" class="tab" role="tab" type="button" aria-controls="artifacts-pane" aria-selected="false">Artifacts</button>
         </nav>
         <div id="thread-pane" class="pane" role="tabpanel">
           <div id="events" class="events" aria-live="polite"></div>
@@ -54,6 +55,14 @@
         </div>
         <div id="transcript-pane" class="pane" role="tabpanel" hidden>
           <div id="transcript" class="transcript"></div>
+        </div>
+        <div id="artifacts-pane" class="pane" role="tabpanel" hidden>
+          <div class="artifacts">
+            <aside id="artifact-list" class="artifact-list" aria-label="Workspace files"></aside>
+            <section id="artifact-preview" class="artifact-preview">
+              <p class="empty-note">Select a file to preview it.</p>
+            </section>
+          </div>
         </div>
       </div>
     </section>

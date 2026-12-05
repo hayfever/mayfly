@@ -165,7 +165,7 @@ func anthropicToOpenAI(raw []byte) (openAIRequest, error) {
 		return openAIRequest{}, fmt.Errorf("decode Anthropic request: %w", err)
 	}
 	if len(req.Messages) == 0 {
-		return openAIRequest{}, errors.New("Anthropic request has no messages")
+		return openAIRequest{}, errors.New("anthropic request has no messages")
 	}
 	out := openAIRequest{
 		MaxTokens: req.MaxTokens,
@@ -403,6 +403,7 @@ func translateToolChoice(raw json.RawMessage, tools []anthropicTool) json.RawMes
 	}
 	var choice struct {
 		Type string `json:"type"`
+		Name string `json:"name"`
 	}
 	if err := json.Unmarshal(raw, &choice); err != nil {
 		return nil
@@ -414,8 +415,29 @@ func translateToolChoice(raw json.RawMessage, tools []anthropicTool) json.RawMes
 		return mustJSON("required")
 	case "none":
 		return mustJSON("none")
+	case "tool":
+		// A forced choice names one tool. The chat form nests that name under
+		// function, and the upstream rejects a name that is not declared, so
+		// an undeclared name is dropped.
+		if choice.Name == "" || !declaresTool(tools, choice.Name) {
+			return nil
+		}
+		return mustJSON(map[string]any{
+			"type":     "function",
+			"function": map[string]string{"name": choice.Name},
+		})
 	}
 	return nil
+}
+
+// declaresTool reports whether tools contains a tool named name.
+func declaresTool(tools []anthropicTool, name string) bool {
+	for _, t := range tools {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // openAIToAnthropic translates one chat-completions response into an Anthropic

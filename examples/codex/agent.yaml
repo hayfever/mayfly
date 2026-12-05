@@ -1,8 +1,8 @@
-# This manifest is not loaded by the default configurations. It shows how to
-# select a Codex harness for a build that still accepts wire_api = "chat".
-# See README.md beside it: a Responses-only Codex cannot reach the broker.
+# This manifest selects the first-class Codex harness. Build the agent image
+# with examples/codex/Dockerfile, which installs @openai/codex and the adapter
+# at /opt/mayfly/harnesses/codex.
 #
-# 1. Build an agent image that contains /opt/mayfly/harnesses/codex.
+# 1. Build the image and push it to a registry the control plane can pull.
 # 2. Add this directory (or this file) under agents.dirs.
 # 3. Restart mayflyd.
 schemaVersion: 1
@@ -10,7 +10,7 @@ name: mayfly/examples/codex
 version: 1.0.0
 agents:
   - name: codex
-    description: Codex through the Mayfly control plane, on a chat-completions build.
+    description: Codex through the Mayfly control plane.
     harness: codex
     systemPrompt: |
       You are the Codex coding agent inside a disposable Mayfly session. Keep

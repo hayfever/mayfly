@@ -7,7 +7,7 @@ DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 CLUSTER ?= mayfly
 LOADTEST_ARGS ?= -mode sessions -n 5 -duration 2m
 LDFLAGS := -s -w -X github.com/hayfever/mayfly/internal/version.Version=$(VERSION) -X github.com/hayfever/mayfly/internal/version.Commit=$(COMMIT) -X github.com/hayfever/mayfly/internal/version.Date=$(DATE)
-CMDS := mayflyd mayfly-agent mayfly mayfly-harness mayfly-harness-claude mayfly-plugin-shim llmstub mcpstub
+CMDS := mayflyd mayfly-agent mayfly mayfly-harness mayfly-harness-claude mayfly-harness-codex mayfly-harness-pi mayfly-plugin-shim llmstub mcpstub
 
 .PHONY: build test test-k3d-images vet fmt image cluster-create cluster-up cluster-down deploy e2e e2e-up e2e-test e2e-down stress e2e-stability run-local loadtest clean FORCE
 

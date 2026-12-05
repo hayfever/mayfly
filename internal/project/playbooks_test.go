@@ -44,6 +44,7 @@ var playbooks = []struct {
 }{
 	{dir: "datadog-triage", agent: "incident"},
 	{dir: "github-review", agent: "reviewer"},
+	{dir: "memory-mcp", agent: "memory-assistant"},
 	{dir: "scheduled-source", agent: "watcher", schedule: "watch-pricing", source: "watch-pages"},
 }
 

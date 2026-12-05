@@ -177,6 +177,58 @@ func TestMessagesFromClaudeLine(t *testing.T) {
 	}
 }
 
+// TestMessagesFromClaudeLineRoles covers the role of a text block. A user
+// event carries text the human or the control plane sent, so recording it as
+// assistant text attributes the request to the model. Only an assistant event
+// produces assistant text and tool calls.
+func TestMessagesFromClaudeLineRoles(t *testing.T) {
+	cases := []struct {
+		name string
+		line string
+		want []llm.Message
+	}{
+		{
+			name: "user text stays user",
+			line: `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Run the tests."}]}}`,
+			want: []llm.Message{{Role: "user", Content: "Run the tests."}},
+		},
+		{
+			name: "assistant text stays assistant",
+			line: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Running them."}]}}`,
+			want: []llm.Message{{Role: "assistant", Content: "Running them."}},
+		},
+		{
+			name: "user tool result stays tool",
+			line: `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_3","content":"ok"}]}}`,
+			want: []llm.Message{{Role: "tool", ToolCallID: "toolu_3", Content: "ok"}},
+		},
+		{
+			name: "user tool_use is dropped",
+			line: `{"type":"user","message":{"role":"user","content":[{"type":"tool_use","id":"toolu_4","name":"Bash","input":{"command":"ls"}}]}}`,
+			want: nil,
+		},
+		{
+			name: "assistant tool_result is dropped",
+			line: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_result","tool_use_id":"toolu_5","content":"ok"}]}}`,
+			want: nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := MessagesFromClaudeLine([]byte(tc.line))
+			if len(got) != len(tc.want) {
+				t.Fatalf("messages = %d, want %d: %+v", len(got), len(tc.want), got)
+			}
+			for i := range got {
+				if got[i].Role != tc.want[i].Role || got[i].Content != tc.want[i].Content || got[i].ToolCallID != tc.want[i].ToolCallID {
+					t.Fatalf("message %d = %+v, want %+v", i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
+
 // TestConversationLogRoundTrip writes a message and decodes the file it wrote.
 func TestConversationLogRoundTrip(t *testing.T) {
 	path := t.TempDir() + "/conversation.jsonl"

@@ -170,6 +170,40 @@ func TestMessagesAPIStreamsAnthropicEvents(t *testing.T) {
 	}
 }
 
+// TestMessagesAPIAcceptsXAPIKey covers the header a harness sends: a session
+// token in x-api-key authenticates the request when no bearer token is set.
+func TestMessagesAPIAcceptsXAPIKey(t *testing.T) {
+	f := newLLMFixture(t, 1_000_000, 0)
+	f.setUpstream(func(w http.ResponseWriter, _ *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"chatcmpl-k1","choices":[{"message":{"role":"assistant","content":"keyed"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`)
+	})
+	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(messagesBody))
+	req.Header.Set("x-api-key", "  "+f.token+"  ")
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	f.server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestMessagesAPIRejectsInvalidXAPIKey keeps a wrong x-api-key unauthorized
+// rather than admitting the request.
+func TestMessagesAPIRejectsInvalidXAPIKey(t *testing.T) {
+	f := newLLMFixture(t, 0, 0)
+	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(messagesBody))
+	req.Header.Set("x-api-key", "not-a-session-token")
+	rec := httptest.NewRecorder()
+	f.server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if f.upstreamHits() != 0 {
+		t.Fatalf("upstream hits = %d, want 0", f.upstreamHits())
+	}
+}
+
 // mustMarshal encodes a decoded body for a substring check.
 func mustMarshal(t *testing.T, v any) []byte {
 	t.Helper()
