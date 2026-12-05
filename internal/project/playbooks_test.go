@@ -47,6 +47,40 @@ var playbooks = []struct {
 	{dir: "scheduled-source", agent: "watcher", schedule: "watch-pricing", source: "watch-pages"},
 }
 
+// harnessExamples are the alternate-harness manifests. They name a harness
+// executable the image must supply, so the loader must accept the manifest and
+// keep the harness name; the executable itself is the image's job.
+var harnessExamples = []struct {
+	dir     string
+	agent   string
+	harness string
+}{
+	{dir: "claude-code", agent: "claude", harness: "claude"},
+	{dir: "codex", agent: "codex", harness: "codex"},
+	{dir: "pi-agent", agent: "pi", harness: "pi"},
+}
+
+// TestHarnessExamplesLoad loads every alternate-harness manifest and checks the
+// harness name reaches the built agent.
+func TestHarnessExamplesLoad(t *testing.T) {
+	root := filepath.Join("..", "..", "examples")
+	for _, ex := range harnessExamples {
+		t.Run(ex.dir, func(t *testing.T) {
+			bundle, err := Load([]string{filepath.Join(root, ex.dir)}, Options{Concurrency: 1, Timeout: 5 * time.Second})
+			if err != nil {
+				t.Fatalf("load %s: %v", ex.dir, err)
+			}
+			agent, ok := bundle.Agent(ex.agent)
+			if !ok {
+				t.Fatalf("%s has no agent %q", ex.dir, ex.agent)
+			}
+			if agent.Harness != ex.harness {
+				t.Fatalf("%s harness = %q, want %q", ex.dir, agent.Harness, ex.harness)
+			}
+		})
+	}
+}
+
 // TestPlaybooksLoad loads every example playbook and checks the pieces the
 // README promises: the agent, its skill, and any schedule and source.
 func TestPlaybooksLoad(t *testing.T) {

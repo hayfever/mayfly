@@ -253,6 +253,13 @@ See [docs/configuration.md](docs/configuration.md) and the examples:
 - [examples/config.litellm.yaml](examples/config.litellm.yaml): LiteLLM gateway for OpenAI, Claude, Bedrock, OpenRouter, and internal backends.
 - [deploy/k8s/base/configmap.yaml](deploy/k8s/base/configmap.yaml): Kubernetes, OpenAI-compatible LLM, signed generic webhook.
 
+Third-party coding agents as the harness, keeping Mayfly's isolation, budget,
+and bundle:
+
+- [examples/claude-code](examples/claude-code/README.md): Claude Code through the Anthropic Messages endpoint at `POST /v1/messages`.
+- [examples/pi-agent](examples/pi-agent/README.md): Pi against the broker's native chat-completions API.
+- [examples/codex](examples/codex/README.md): Codex, on a build that still speaks chat completions.
+
 End-to-end playbooks, each a bundle, a skill, and a trigger or schedule:
 
 - [examples/playbooks/datadog-triage](examples/playbooks/datadog-triage/README.md): a Datadog alert starts a triage session that writes a postmortem.
