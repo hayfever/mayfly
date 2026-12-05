@@ -277,6 +277,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /internal/v1/sessions/{id}/artifacts", s.internalReadArtifact)
 	mux.HandleFunc("POST /internal/v1/sessions/{id}/finalize", s.internalFinalize)
 	mux.HandleFunc("POST /internal/v1/llm/chat/completions", s.internalLLM)
+	// A third-party harness reads ANTHROPIC_BASE_URL and posts to /v1/messages.
+	// The session token authorizes it, and the call is charged like any other
+	// model call. It is outside /api/v1 because the harness, not an operator,
+	// is the caller.
+	mux.HandleFunc("POST /v1/messages", s.anthropicMessages)
+	mux.HandleFunc("POST /internal/v1/messages", s.anthropicMessages)
 	mux.HandleFunc("/internal/v1/mcp/{server}", s.internalMCP)
 
 	if handler := s.metricsHandler(); handler != nil && s.cfg.Server.MetricsOnMainPort() {

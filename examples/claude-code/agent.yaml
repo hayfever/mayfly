@@ -1,0 +1,17 @@
+schemaVersion: 1
+name: mayfly/examples/claude-code
+version: 1.0.0
+agents:
+  - name: claude
+    description: Claude Code through the Mayfly control plane.
+    harness: claude
+    systemPrompt: |
+      You are working inside a disposable Mayfly session. Finish with a short
+      summary of what you changed and why.
+    skills:
+      - incident-triage
+    allowShell: true
+    maxSteps: 60
+    runtime:
+      config:
+        permissionMode: acceptEdits

@@ -237,6 +237,92 @@ The local backend ignores `harness`, `image`, `command`, and `args` and runs `ru
 
 Do not run arbitrary agent code in `mayflyd`.
 
+## Third-party harnesses
+
+A popular coding agent is a harness executable in the session image, not a
+reimplementation. It reads `session.json`, keeps its own loop, and reaches the
+control plane through the same session token as the built-in loop. Three
+adapters ship as examples:
+
+| Harness | Speaks | Endpoint it points at |
+|---|---|---|
+| `pi` | OpenAI chat completions | `session.json` `llm_base_url`, already the broker |
+| `claude` | Anthropic Messages API | `ANTHROPIC_BASE_URL` = the control plane, `POST /v1/messages` |
+| `codex` | OpenAI chat completions | `OPENAI_BASE_URL` = the control plane, `POST /internal/v1/llm/chat/completions` |
+
+### Why `/v1/messages` exists
+
+Claude Code speaks the Anthropic Messages API and Mayfly's upstream is
+OpenAI-compatible. The control plane translates one into the other at
+`POST /v1/messages`, so a harness needs no translation shim of its own and no
+second network path:
+
+- The session token authenticates the request, exactly as it does for the
+  built-in loop.
+- The upstream model is the session's assigned model. A harness that names
+  another model does not get it.
+- The call is admitted and charged against the same per-session budget, so a
+  third-party harness cannot spend more than its agent manifest allows.
+- Text, tool calls, tool results, and base64 images are translated. A URL image
+  source is dropped: fetching it would let a harness make the control plane dial
+  an arbitrary address.
+- A streamed request is served as Anthropic server-sent events built from one
+  buffered upstream answer, so usage is charged exactly once. An answer larger
+  than 8 MiB fails with a clear error instead of a truncated transcript.
+
+The endpoint is outside `/api/v1` on purpose: the harness is the caller, not an
+operator, and the route is not part of the operator API promise.
+
+### Claude Code
+
+An adapter at `/opt/mayfly/harnesses/claude` sets up the environment and runs
+the bundled `claude` binary:
+
+```yaml
+# examples/claude-code/agent.yaml
+agents:
+  - name: claude
+    harness: claude
+    description: Claude Code through the Mayfly control plane.
+    runtime:
+      config:
+        permissionMode: acceptEdits
+        model: claude-sonnet-4-5
+```
+
+The adapter reads `/etc/mayfly/claude-env` if present and otherwise uses the
+environment the agent set. It must set:
+
+```text
+ANTHROPIC_BASE_URL=<session.json platform_url>
+ANTHROPIC_AUTH_TOKEN=<MAYFLY_SESSION_TOKEN>
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+```
+
+The adapter runs `claude -p --output-format stream-json --verbose` with the
+session prompt, translates the JSON stream into `assistant_message` and
+`tool_call` events, copies the workspace into the bundle, and calls
+`/finalize`. [examples/claude-code](../examples/claude-code/README.md) has the
+Dockerfile and the full adapter.
+
+Claude Code's own built-in tools run inside the session and do not pass through
+the gateway, so they are outside the tool ledger. Grant Claude Code's tools
+through the agent's `allowShell` and MCP servers when the ledger matters. See the
+limitation in [README.md](../README.md#known-limitations).
+
+### Codex
+
+Codex speaks the OpenAI chat-completions API, which is the broker's native
+shape. The adapter runs `codex exec` with `OPENAI_BASE_URL` set to the control
+plane and `OPENAI_API_KEY` set to the session token, and translates the JSONL
+event stream into Mayfly events. [examples/codex](../examples/codex/README.md)
+has the Dockerfile and the adapter.
+
+Newer Codex builds accept only the Responses API for a custom provider, and a
+build that rejects `wire_api = "chat"` cannot talk to the broker. The example
+pins a Codex version that still speaks chat completions; read the README before
+you upgrade it.
+
 ## Failure behavior
 
 - Unknown agent name: session creation fails with HTTP 400.

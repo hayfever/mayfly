@@ -6,6 +6,7 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ### Added
 
+- `POST /v1/messages` serves the Anthropic Messages API a third-party harness such as Claude Code speaks. The control plane translates the request to the one OpenAI-compatible upstream and the answer back, including streamed server-sent events. The session token authenticates it, the session's model overrides any model the harness names, and the call is admitted and charged against the same per-session budget as the built-in loop. A base64 image is translated; a URL image source is dropped rather than fetched. `internal/harnesskit` holds the bundle export and finalize an alternate harness needs, and `cmd/mayfly-harness-claude` is a working Claude Code adapter. Examples for Claude Code, Codex, and Pi are in `examples/`.
 - `test/ci` parses every workflow and fails when an e2e job or the `make e2e` step loses its timeout, when the job timeout is not greater than the step timeout, or when the diagnostics collect and upload steps are not cancel-safe. The `e2e-policy` job in verify.yml runs the check with the import retry fixtures (#112).
 
 ### Changed

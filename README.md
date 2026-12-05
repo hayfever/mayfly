@@ -290,6 +290,7 @@ Mayfly is `1.0.0-rc.5` and single-tenant. The public surface freezes at 1.0.0, a
 - Single tenant: shared bearer tokens with scopes, no SSO or per-user authorization. Put it behind TLS and an authenticated ingress.
 - The local backend runs child processes with no isolation. Use it only for development.
 - Claude and Bedrock go through LiteLLM; there are no native Anthropic or Bedrock clients.
+- An alternate harness keeps its own agent loop. Its built-in tools run inside the session container and are outside the tool ledger; only the model calls it makes through `/v1/messages` or the chat-completions broker are charged. Claude Code, Codex, and Pi examples are in [`examples/`](examples/).
 - Built-in tools are outside the tool ledger: a `run_command` that was running when its container died can run again. An alternate harness bypasses the gateway and its ledger.
 - Plugins are trusted operator code, sandboxed only by the pod security context.
 - Hardening still open before 1.0.0 is tracked in the [1.0.0 milestone](https://github.com/hayfever/mayfly/milestone/1).
