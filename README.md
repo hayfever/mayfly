@@ -289,7 +289,7 @@ skills:
 
 ## Status
 
-Mayfly is `1.0.0-rc.5` and single-tenant. The public surface freezes at 1.0.0, and the policy in [docs/deprecation.md](docs/deprecation.md) applies from that release. Read [docs/deployment.md](docs/deployment.md) and the known limitations below before exposing it. Upgrade from 0.3.0 with [docs/migrating-to-1.0.md](docs/migrating-to-1.0.md); upgrade from 0.1.x with [docs/migrating-to-0.2.md](docs/migrating-to-0.2.md).
+Mayfly is `1.0.0-rc.5` and single-tenant. The public surface freezes at 1.0.0, and the policy in [docs/deprecation.md](docs/deprecation.md) applies from that release. The final `v1.0.0` tag waits for two or three external users to run the candidate on a real workload; see [docs/release.md](docs/release.md). Read [docs/deployment.md](docs/deployment.md) and the known limitations below before exposing it. Upgrade from 0.3.0 with [docs/migrating-to-1.0.md](docs/migrating-to-1.0.md); upgrade from 0.1.x with [docs/migrating-to-0.2.md](docs/migrating-to-0.2.md).
 
 ### Known limitations
 

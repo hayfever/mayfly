@@ -138,6 +138,13 @@ Each `cosign` command must print the workflow identity and the tag. The OIDC iss
 
 ## Pre-release checklist
 
+0. Before `v1.0.0`, two or three external users must have run the release
+   candidate on a real workload. The gate exists because a public `1.0.0`
+   freezes the surface: a bug an outsider finds first is far cheaper to fix
+   under an RC than under a published major. Record each trial in the release
+   note. As of `v1.0.0-rc.5` the gate is unmet: every commit, issue, and pull
+   request comes from the maintainer or Dependabot, so the release stays a
+   candidate until an external run is recorded.
 1. An RC and the final release use different commits.
    - For an RC, update `CHANGELOG.md`, the chart `version` and `appVersion`, and `api/openapi.yaml` `info.version` in the commit you tag. Replace `Unreleased` in the release heading with the tag date, for example `## [1.0.0-rc.1] - 2026-11-20`.
    - For the final release, make one release commit on top of the candidate commit that passed. The commit changes only release metadata: the dated `## [1.0.0] - <date>` heading, the chart `version` and `appVersion`, `api/openapi.yaml` `info.version`, and the current-release strings in `README.md` and `docs`. Run `ci` and the 20-run `e2e-stability` gate on that release commit before you tag `v1.0.0` on it.
