@@ -53,7 +53,22 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 # The npm bundled with the base image can lag behind fixes in its own
 # dependencies (undici, brace-expansion); the release scan fails on those.
+#
+# npm 12.2.3 bundles node-tar 7.5.22, and tar 7 has no fix for the HIGH
+# advisories that tar 8 addresses (GHSA-25mm-r35j-6hgm and others). No
+# published npm ships tar 8, so patch npm to the tar 8 API and replace
+# the copy. hack/patches/npm-12.2.3-tar-8.patch holds the source changes
+# from npm/cli#10404, npm/pacote#549, and nodejs/node-gyp#3396.
+COPY hack/patches/npm-12.2.3-tar-8.patch /tmp/npm-tar-8.patch
 RUN npm install -g npm@12.2.3 \
+ && npm pack tar@8.1.3 --silent --pack-destination /tmp \
+ && cd /usr/local/lib/node_modules/npm \
+ && git apply /tmp/npm-tar-8.patch \
+ && rm -rf node_modules/tar \
+ && mkdir node_modules/tar \
+ && tar -xzf /tmp/tar-8.1.3.tgz -C node_modules/tar --strip-components=1 \
+ && test "$(node -p 'require("./node_modules/tar/package.json").version')" = 8.1.3 \
+ && rm -f /tmp/tar-8.1.3.tgz /tmp/npm-tar-8.patch \
  && npm cache clean --force \
  && rm -rf /root/.npm
 RUN groupadd --gid 65532 mayfly \
