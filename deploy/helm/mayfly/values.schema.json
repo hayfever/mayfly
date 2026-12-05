@@ -589,6 +589,10 @@
                 "minimum": 0,
                 "description": "Webhook body limit for this trigger. Zero uses server.webhook_max_body_bytes."
               },
+              "timestamp_window": {
+                "type": "string",
+                "description": "Timestamped HMAC window for generic and datadog triggers. When set, X-Mayfly-Timestamp must be inside the window and the signature covers \"<timestamp>.<body>\". Omitted or \"0s\" keeps the body-only signature."
+              },
               "rate_limit": {
                 "type": "object",
                 "properties": {

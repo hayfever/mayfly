@@ -416,6 +416,77 @@ triggers:
 	}
 }
 
+func TestTriggerTimestampWindow(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	raw := []byte(`runtime:
+  backend: local
+  agent_binary: ./agent
+llm:
+  base_url: http://localhost:9099/v1
+  model: stub
+triggers:
+  - name: generic
+    type: generic
+    secret_env: GEN_SECRET
+    timestamp_window: 5m
+  - name: datadog
+    type: datadog
+    secret_env: DD_SECRET
+    timestamp_window: 1m
+  - name: legacy
+    type: generic
+    allow_unsigned: true
+  - name: slack
+    type: slack
+    allow_unsigned: true
+`)
+	t.Setenv("GEN_SECRET", "gen-secret")
+	t.Setenv("DD_SECRET", "dd-secret")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Triggers[0].TimestampWindow.Std(); got != 5*time.Minute {
+		t.Fatalf("generic timestamp_window = %v, want 5m", got)
+	}
+	if got := cfg.Triggers[1].TimestampWindow.Std(); got != time.Minute {
+		t.Fatalf("datadog timestamp_window = %v, want 1m", got)
+	}
+	if got := cfg.Triggers[2].TimestampWindow.Std(); got != 0 {
+		t.Fatalf("omitted timestamp_window = %v, want 0", got)
+	}
+
+	negative := validBase()
+	negative.Triggers = []TriggerConfig{{
+		Name:            "generic",
+		Type:            "generic",
+		AllowUnsigned:   true,
+		TimestampWindow: Duration(-time.Second),
+	}}
+	if err := negative.Validate(); err == nil {
+		t.Fatal("expected a negative timestamp_window error")
+	}
+
+	for _, tc := range []struct {
+		name    string
+		trigger TriggerConfig
+	}{
+		{"github", TriggerConfig{Name: "github", Type: "github", Secret: "s", TimestampWindow: Duration(time.Minute)}},
+		{"slack", TriggerConfig{Name: "slack", Type: "slack", Secret: "s", TimestampWindow: Duration(time.Minute)}},
+		{"allow_unsigned", TriggerConfig{Name: "generic", Type: "generic", AllowUnsigned: true, TimestampWindow: Duration(time.Minute)}},
+	} {
+		cfg := validBase()
+		cfg.Triggers = []TriggerConfig{tc.trigger}
+		if err := cfg.Validate(); err == nil {
+			t.Fatalf("expected a timestamp_window error for %s", tc.name)
+		}
+	}
+}
+
 func TestLoadRejectsUnknownField(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

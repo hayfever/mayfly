@@ -9,6 +9,8 @@ name: verify
 #                 for a pull request.
 #   fuzz-nightly  every native Go fuzz target, nightly and on demand, because
 #                 fuzzing for a minute on a PR is not worth the minutes.
+#   fuzz-triggers one short run of the timestamped webhook HMAC target on a PR,
+#                 because it changes the verifier a captured delivery relies on.
 #   chart         the Helm chart property tests (RBAC and shutdown) and the
 #                 kustomize shutdown property tests, on pull requests and
 #                 pushes that touch the chart or the plain manifests.
@@ -146,6 +148,21 @@ jobs:
         # step pins no setup action. MAYFLY_REQUIRE_KUSTOMIZE=1 makes a
         # missing kubectl a failure instead of a skip.
         run: MAYFLY_REQUIRE_KUSTOMIZE=1 go test ./test/k8s/...
+
+  fuzz-triggers:
+    name: fuzz triggers
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+      - name: timestamped webhook HMAC
+        # A short run on the PR that changes the verifier. fuzz-nightly runs
+        # every target, this one included, for the full duration.
+        run: go test -run '^$' -fuzz '^FuzzGenericDatadogTimestampHMAC$' -fuzztime 5s ./internal/triggers/
 
   e2e-policy:
     name: e2e policy

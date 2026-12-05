@@ -24,6 +24,161 @@ func hmacHex(secret string, body []byte) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+// timestampedHMAC signs "<ts>.<body>", the payload a timestamp_window trigger
+// verifies.
+func timestampedHMAC(secret, ts string, body []byte) string {
+	return hmacHex(secret, append([]byte(ts+"."), body...))
+}
+
+// timestampHeaderValue renders a Unix second offset from now.
+func timestampHeaderValue(offset time.Duration) string {
+	return strconv.FormatInt(time.Now().Add(offset).Unix(), 10)
+}
+
+func TestTimestampWindowGeneric(t *testing.T) {
+	const secret = "gen-secret"
+	body := []byte(`{"prompt":"triage this"}`)
+	cfg := config.TriggerConfig{
+		Name:            "generic",
+		Type:            "generic",
+		Secret:          secret,
+		TimestampWindow: config.Duration(5 * time.Minute),
+	}
+	signed := func(ts string) http.Header {
+		return fuzzHeader(
+			"Content-Type", "application/json",
+			"X-Mayfly-Timestamp", ts,
+			"X-Mayfly-Signature-256", timestampedHMAC(secret, ts, body),
+		)
+	}
+
+	ts := timestampHeaderValue(0)
+	res, err := Parse(cfg, signed(ts), body)
+	if err != nil {
+		t.Fatalf("in-window timestamp rejected: %v", err)
+	}
+	if res.Options.Prompt != "triage this" {
+		t.Fatalf("prompt = %q", res.Options.Prompt)
+	}
+
+	for name, bad := range map[string]http.Header{
+		"past window":   signed(timestampHeaderValue(-6 * time.Minute)),
+		"future window": signed(timestampHeaderValue(6 * time.Minute)),
+		"missing timestamp": fuzzHeader(
+			"Content-Type", "application/json",
+			"X-Mayfly-Signature-256", timestampedHMAC(secret, ts, body),
+		),
+		"non-integer timestamp": signed("not-a-number"),
+		"body-only signature": fuzzHeader(
+			"Content-Type", "application/json",
+			"X-Mayfly-Timestamp", ts,
+			"X-Mayfly-Signature-256", hmacHex(secret, body),
+		),
+		"static token": fuzzHeader(
+			"Content-Type", "application/json",
+			"X-Mayfly-Timestamp", ts,
+			"X-Mayfly-Token", secret,
+		),
+		"signature for another timestamp": fuzzHeader(
+			"Content-Type", "application/json",
+			"X-Mayfly-Timestamp", timestampHeaderValue(-time.Minute),
+			"X-Mayfly-Signature-256", timestampedHMAC(secret, ts, body),
+		),
+	} {
+		if _, err := Parse(cfg, bad, body); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("%s returned %v, want ErrUnauthorized", name, err)
+		}
+	}
+
+	// A captured body replayed with a fresh timestamp header must fail: the
+	// signature covers the timestamp it was issued with.
+	captured := signed(ts)
+	fresh := timestampHeaderValue(-time.Minute)
+	captured.Set("X-Mayfly-Timestamp", fresh)
+	if _, err := Parse(cfg, captured, body); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("replay with a substituted timestamp returned %v, want ErrUnauthorized", err)
+	}
+}
+
+func TestTimestampWindowDatadog(t *testing.T) {
+	const secret = "dd-secret"
+	body := []byte(`{"title":"High error rate","text":"5xx above threshold","alert_type":"error"}`)
+	cfg := config.TriggerConfig{
+		Name:            "datadog",
+		Type:            "datadog",
+		Secret:          secret,
+		TimestampWindow: config.Duration(time.Minute),
+	}
+	signed := func(ts string) http.Header {
+		return fuzzHeader(
+			"Content-Type", "application/json",
+			"X-Mayfly-Timestamp", ts,
+			"X-Hub-Signature-256", "sha256="+timestampedHMAC(secret, ts, body),
+		)
+	}
+
+	ts := timestampHeaderValue(0)
+	if _, err := Parse(cfg, signed(ts), body); err != nil {
+		t.Fatalf("in-window timestamp rejected: %v", err)
+	}
+	for name, bad := range map[string]http.Header{
+		"past window":   signed(timestampHeaderValue(-2 * time.Minute)),
+		"future window": signed(timestampHeaderValue(2 * time.Minute)),
+		"missing timestamp": fuzzHeader(
+			"Content-Type", "application/json",
+			"X-Mayfly-Signature-256", timestampedHMAC(secret, ts, body),
+		),
+		"non-integer timestamp": signed("soon"),
+		"body-only signature": fuzzHeader(
+			"Content-Type", "application/json",
+			"X-Mayfly-Timestamp", ts,
+			"X-Mayfly-Signature-256", hmacHex(secret, body),
+		),
+		"static token": fuzzHeader(
+			"Content-Type", "application/json",
+			"X-Mayfly-Timestamp", ts,
+			"X-Mayfly-Token", secret,
+		),
+	} {
+		if _, err := Parse(cfg, bad, body); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("%s returned %v, want ErrUnauthorized", name, err)
+		}
+	}
+}
+
+// TestTimestampWindowOffKeepsLegacyBehavior pins that an omitted or zero
+// timestamp_window accepts today's body-only HMAC and the static token, with a
+// timestamp header present or absent, for both generic and datadog.
+func TestTimestampWindowOffKeepsLegacyBehavior(t *testing.T) {
+	const secret = "legacy-secret"
+	bodies := map[string][]byte{
+		"generic": []byte(`{"prompt":"triage this"}`),
+		"datadog": []byte(`{"title":"High error rate","text":"5xx above threshold","alert_type":"error"}`),
+	}
+	for kind, body := range bodies {
+		cfg := config.TriggerConfig{Name: kind, Type: kind, Secret: secret}
+		for name, h := range map[string]http.Header{
+			"body-only signature": fuzzHeader(
+				"Content-Type", "application/json",
+				"X-Mayfly-Signature-256", hmacHex(secret, body),
+			),
+			"static token": fuzzHeader(
+				"Content-Type", "application/json",
+				"X-Mayfly-Token", secret,
+			),
+			"body-only signature with a timestamp header": fuzzHeader(
+				"Content-Type", "application/json",
+				"X-Mayfly-Timestamp", timestampHeaderValue(0),
+				"X-Mayfly-Signature-256", hmacHex(secret, body),
+			),
+		} {
+			if _, err := Parse(cfg, h, body); err != nil {
+				t.Fatalf("%s: %s rejected: %v", kind, name, err)
+			}
+		}
+	}
+}
+
 func TestGitHubSignatureAndPrompt(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{
 		"action": "opened",

@@ -540,6 +540,13 @@ type TriggerConfig struct {
 	Agent         string   `yaml:"agent"`
 	Skills        []string `yaml:"skills"`
 	MCPServers    []string `yaml:"mcp_servers"`
+	// TimestampWindow enables timestamped HMAC verification for generic and
+	// datadog triggers. A request must then carry X-Mayfly-Timestamp in Unix
+	// seconds inside this window, and the signature covers
+	// "<timestamp>.<body>". Zero disables it and keeps the body-only
+	// signature. GitHub and Slack reject the setting: GitHub sends no
+	// timestamp, and Slack has its own fixed five-minute check.
+	TimestampWindow Duration `yaml:"timestamp_window"`
 	// MaxBodyBytes overrides server.webhook_max_body_bytes for this trigger.
 	// Zero uses the server default.
 	MaxBodyBytes int64            `yaml:"max_body_bytes"`
@@ -1263,6 +1270,15 @@ func (c *Config) Validate() error {
 		}
 		if t.MaxBodyBytes < 0 || t.MaxBodyBytes > MaxWebhookBodyBytes {
 			return fmt.Errorf("trigger %q: max_body_bytes must be between 0 and %d bytes", t.Name, MaxWebhookBodyBytes)
+		}
+		if t.TimestampWindow.Std() < 0 {
+			return fmt.Errorf("trigger %q: timestamp_window must not be negative", t.Name)
+		}
+		if t.TimestampWindow.Std() > 0 && t.Type != "generic" && t.Type != "datadog" {
+			return fmt.Errorf("trigger %q: timestamp_window is supported only for generic and datadog triggers", t.Name)
+		}
+		if t.TimestampWindow.Std() > 0 && t.AllowUnsigned {
+			return fmt.Errorf("trigger %q: timestamp_window cannot be combined with allow_unsigned", t.Name)
 		}
 		if t.RateLimit != nil {
 			if t.RateLimit.Requests < 0 {

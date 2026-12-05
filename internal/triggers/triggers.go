@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -339,8 +341,25 @@ func applyTemplate(cfg config.TriggerConfig, data Data, fallback string) (string
 	return strings.TrimSpace(out.String()), nil
 }
 
+// timestampHeader carries the Unix seconds a timestamped HMAC binds to the
+// body. The signature covers "<timestamp>.<body>", so a captured delivery
+// cannot be replayed with a fresh timestamp.
+const timestampHeader = "X-Mayfly-Timestamp"
+
 // verifyHMACOrToken accepts a request signature or a static shared token.
+// When timestamp_window is set, the request must carry a timestamp inside the
+// window and an HMAC over the timestamp-bound payload. The static token is
+// refused there: it carries no timestamp, so accepting it would defeat replay
+// protection. A zero window keeps the body-only behavior unchanged.
 func verifyHMACOrToken(cfg config.TriggerConfig, header http.Header, body []byte) bool {
+	if window := cfg.TimestampWindow.Std(); window > 0 {
+		// A window with no secret would verify an HMAC any sender can forge.
+		// Config validation rejects this pair; the parser refuses it too.
+		if cfg.Secret == "" {
+			return false
+		}
+		return verifyTimestampedSignature(cfg.Secret, header, body, window)
+	}
 	if cfg.Secret == "" {
 		return cfg.AllowUnsigned
 	}
@@ -367,6 +386,15 @@ func verifyToken(secret string, header http.Header) bool {
 }
 
 func verifyHMAC(secret string, body []byte, header string) bool {
+	return verifyHMACHeader(secret, header, func(mac hash.Hash) {
+		mac.Write(body)
+	})
+}
+
+// verifyHMACHeader decodes a signature header and compares it to the MAC the
+// write callback builds. The callback writes in parts, so a timestamped
+// payload needs no joined copy.
+func verifyHMACHeader(secret, header string, write func(hash.Hash)) bool {
 	if header == "" {
 		return false
 	}
@@ -376,8 +404,40 @@ func verifyHMAC(secret string, body []byte, header string) bool {
 		return false
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(body)
+	write(mac)
 	return hmac.Equal(expected, mac.Sum(nil))
+}
+
+// verifyTimestampedSignature accepts only an HMAC over "<timestamp>.<body>"
+// with a timestamp inside the window. A missing, non-integer, or stale
+// timestamp fails, and so does a body-only HMAC: that MAC does not bind the
+// timestamp, so accepting it would let a captured body replay under a fresh
+// header.
+func verifyTimestampedSignature(secret string, header http.Header, body []byte, window time.Duration) bool {
+	ts := header.Get(timestampHeader)
+	if ts == "" {
+		return false
+	}
+	seconds, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return false
+	}
+	if delta := time.Since(time.Unix(seconds, 0)); delta > window || delta < -window {
+		return false
+	}
+	return verifyTimestampedHMAC(secret, ts, body, header.Get("X-Mayfly-Signature-256")) ||
+		verifyTimestampedHMAC(secret, ts, body, header.Get("X-Hub-Signature-256"))
+}
+
+// verifyTimestampedHMAC signs "<timestamp>.<body>". The timestamp is the
+// header value verbatim, so a sender that writes it with leading zeros signs
+// exactly what it sent.
+func verifyTimestampedHMAC(secret, ts string, body []byte, header string) bool {
+	return verifyHMACHeader(secret, header, func(mac hash.Hash) {
+		_, _ = io.WriteString(mac, ts)
+		mac.Write([]byte{'.'})
+		mac.Write(body)
+	})
 }
 
 func verifySlack(cfg config.TriggerConfig, header http.Header, body []byte) bool {

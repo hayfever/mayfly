@@ -416,6 +416,7 @@ triggers:
 | `allow_unsigned` | Skip verification. Use only for local development |
 | `template` | Optional Go `text/template` applied to a `Data` value |
 | `ttl`, `model`, `agent`, `skills`, `mcp_servers` | Session defaults for this trigger |
+| `timestamp_window` | Optional replay window for `generic` and `datadog`. When set, `X-Mayfly-Timestamp` must hold Unix seconds inside the window and the signature covers `<timestamp>.<body>`. Omitted or `0s` keeps the body-only signature. Negative is rejected, and so is the key on a `github` or `slack` trigger or together with `allow_unsigned` |
 | `max_body_bytes` | Webhook body limit for this trigger. `0` or an omitted key uses `server.webhook_max_body_bytes`. Must be at most `16777216` |
 | `rate_limit.requests` | Sessions admitted per `interval`. Default `30`. `0` disables the limit |
 | `rate_limit.interval` | Refill period. Default `1m` |
@@ -433,6 +434,26 @@ Signature behavior:
 - `github`: the same HMAC-SHA256 signature in `X-Hub-Signature-256`, which GitHub sends, or in `X-Mayfly-Signature-256`, which a relay or the load-test harness can send. Both headers carry the same signature over the same body and secret. The static `X-Mayfly-Token` header is not accepted, because GitHub signs each delivery and a static token can be replayed.
 - `slack`: `X-Slack-Signature` with a 5-minute timestamp window; also answers `url_verification`.
 - `datadog`: same as `generic`.
+
+A `timestamp_window` on a `github` or `slack` trigger fails startup, because GitHub sends no timestamp and Slack already checks one with a fixed window.
+
+Timestamped HMAC for `generic` and `datadog`:
+
+- Set `timestamp_window`, for example `5m`. A request then needs `X-Mayfly-Timestamp` in Unix seconds and a signature over the bytes `<timestamp>.<body>`, where `<timestamp>` is the header value exactly as sent.
+- A missing, non-integer, or out-of-window timestamp gets `401`. The window is symmetric: a timestamp up to the window before or after the control plane's clock is accepted.
+- A body-only signature and the `X-Mayfly-Token` header are refused while the window is enabled. Both are replayable, so accepting either would bypass the window. Send the timestamp-bound HMAC instead.
+- With the key omitted or `0s`, verification is unchanged: HMAC over the body in either signature header, or `X-Mayfly-Token`, and the timestamp header is ignored.
+- The window bounds how long a captured request is fresh. It does not dedupe: two requests with the same body and a valid fresh timestamp create two sessions unless they carry the same delivery key. Send `Idempotency-Key` to dedupe within `queue.dedupe_ttl`. A retry with a new timestamp and the same delivery key is a duplicate, and its `201` answer reports `duplicate: true`. Completed jobs keep their link for `queue.tombstone_ttl`.
+
+```bash
+ts=$(date +%s)
+sig=$(printf '%s' "$ts.$body" | openssl dgst -sha256 -hmac "$SECRET" -hex | awk '{print $2}')
+curl -X POST https://mayfly.example/hooks/generic \
+  -H "X-Mayfly-Timestamp: $ts" \
+  -H "X-Mayfly-Signature-256: $sig" \
+  -H "Content-Type: application/json" \
+  --data-binary "$body"
+```
 
 ## Environment variables
 

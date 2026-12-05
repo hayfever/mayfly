@@ -15,6 +15,7 @@ diagnostics. Each has a script or command and a CI job.
 | TLC on `SessionResume.tla`, `HubRetention.tla`, `BodyReadDeadline.tla`, `QueuePoison.tla`, `AuthHardening.tla`, `CronTimezone.tla`, `ReleaseGating.tla`, and `TokenBudget.tla` | `hack/tlc.sh` | `tlc` in [verify.yml](../.github/workflows/verify.yml), on pull requests |
 | TLC with two sessions and three budget callers | `hack/tlc.sh --deep` | `tlc-deep` in verify.yml, nightly and on demand |
 | Every fuzz target | `hack/fuzz.sh` | `fuzz-nightly` in verify.yml |
+| Timestamped webhook HMAC fuzz target | `go test -fuzz '^FuzzGenericDatadogTimestampHMAC$' ./internal/triggers/` | `fuzz-triggers` in verify.yml, on pull requests |
 | Chart RBAC property check | `MAYFLY_REQUIRE_HELM=1 go test ./test/chart/...` | `chart` step of the `test` job in [ci.yml](../.github/workflows/ci.yml) |
 | Chart shutdown and preStop invariant | `MAYFLY_REQUIRE_HELM=1 go test ./test/chart/...` | `chart` job in [verify.yml](../.github/workflows/verify.yml); the `chart` step in ci.yml runs the same package |
 | k3d image-name matcher and import retry fixtures | `hack/test-k3d-images.sh` | `shell` job in [ci.yml](../.github/workflows/ci.yml); `e2e-policy` job in verify.yml |
@@ -740,6 +741,17 @@ The model abstracts these details:
   boundary seeds at the cap, one byte over, and a straddling rune.
   `FuzzGitHubParse` applies the UTF-8 assertion to every input, and one seed
   carries a non-UTF-8 `X-GitHub-Event` header.
+- `FuzzGenericDatadogTimestampHMAC` (`internal/triggers`) drives the optional
+  `timestamp_window` check for generic and datadog triggers with both signature
+  headers. With the window on it asserts that an HMAC over `<ts>.<body>` is
+  accepted inside the window, that a timestamp past or ahead of the window is
+  unauthorized, that a missing or non-integer timestamp fails, that a body-only
+  signature or the static token is refused, that a captured signature fails
+  under a substituted timestamp or body, and that another secret fails. With
+  the window off it asserts that the body-only signature and the static token
+  still work and the timestamp header is ignored, so no existing sender breaks.
+  Seeds cover both trigger types, the near and far sides of the window, and an
+  omitted window.
 - `FuzzParseUntrusted` asserts the delivery-key rule across every trigger kind:
   a key from `X-GitHub-Delivery`, Slack `trigger_id`, or `Idempotency-Key` is
   accepted only when it is valid UTF-8, and an accepted key is used verbatim,
