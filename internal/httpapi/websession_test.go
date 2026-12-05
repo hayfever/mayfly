@@ -610,7 +610,7 @@ func TestWebBundleHasNoTokenStorage(t *testing.T) {
 			t.Errorf("app.js still contains %q", forbidden)
 		}
 	}
-	for _, required := range []string{`localStorage.removeItem("mayfly.token")`, `/api/v1/auth/session`, `X-Mayfly-CSRF`} {
+	for _, required := range []string{`localStorage.removeItem("mayfly.token")`, `/api/v1/auth/session`, `X-Mayfly-CSRF`, `/transcript`, `loadTranscript`} {
 		if !strings.Contains(script, required) {
 			t.Errorf("app.js does not contain %q", required)
 		}

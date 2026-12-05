@@ -41,11 +41,20 @@
             <button id="close" class="danger" type="button">Close</button>
           </div>
         </header>
-        <div id="events" class="events" aria-live="polite"></div>
-        <form id="composer" class="composer">
-          <textarea id="message" placeholder="Message the agent… (Enter to send, Shift+Enter for newline)" rows="2"></textarea>
-          <button class="primary" type="submit">Send</button>
-        </form>
+        <nav class="tabs" role="tablist">
+          <button id="tab-thread" class="tab active" role="tab" type="button" aria-controls="thread-pane" aria-selected="true">Thread</button>
+          <button id="tab-transcript" class="tab" role="tab" type="button" aria-controls="transcript-pane" aria-selected="false">Transcript</button>
+        </nav>
+        <div id="thread-pane" class="pane" role="tabpanel">
+          <div id="events" class="events" aria-live="polite"></div>
+          <form id="composer" class="composer">
+            <textarea id="message" placeholder="Message the agent… (Enter to send, Shift+Enter for newline)" rows="2"></textarea>
+            <button class="primary" type="submit">Send</button>
+          </form>
+        </div>
+        <div id="transcript-pane" class="pane" role="tabpanel" hidden>
+          <div id="transcript" class="transcript"></div>
+        </div>
       </div>
     </section>
   </main>

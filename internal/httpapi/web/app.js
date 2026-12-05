@@ -13,6 +13,10 @@ const state = {
   reconnectTimer: null,
   draft: null,
   artifact: null,
+  // toolCalls maps a call id to the inspector row its call opened, so a
+  // result attaches to the call instead of starting a second row.
+  toolCalls: new Map(),
+  pane: "thread",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -95,14 +99,34 @@ function requireSignIn() {
   state.current = null;
   state.session = null;
   state.artifact = null;
+  state.toolCalls = new Map();
   closeSocket();
   $("signout").hidden = true;
   $("sessions").textContent = "";
   $("session").hidden = true;
   $("empty").hidden = false;
   $("events").textContent = "";
+  $("transcript").textContent = "";
+  showPane("thread");
   if (location.hash) history.replaceState(null, "", location.pathname);
   openAuth();
+}
+
+// terminalStatus reports whether a session can no longer accept a message.
+function terminalStatus(status) {
+  return ["completed", "failed", "expired"].includes(status);
+}
+
+// showPane switches between the live thread and the stored transcript.
+function showPane(name) {
+  state.pane = name;
+  const thread = name === "thread";
+  $("thread-pane").hidden = !thread;
+  $("transcript-pane").hidden = thread;
+  $("tab-thread").classList.toggle("active", thread);
+  $("tab-transcript").classList.toggle("active", !thread);
+  $("tab-thread").setAttribute("aria-selected", thread ? "true" : "false");
+  $("tab-transcript").setAttribute("aria-selected", thread ? "false" : "true");
 }
 
 async function signOut() {
@@ -222,7 +246,7 @@ function updateHeader(sess) {
   $("session-agent").textContent = sess.agent || "default";
   $("session-harness").textContent = sess.harness || "mayfly";
   $("download").hidden = !state.artifact;
-  const terminal = ["completed", "failed", "expired"].includes(sess.status);
+  const terminal = terminalStatus(sess.status);
   $("close").disabled = terminal;
   $("composer").querySelector("textarea").disabled = terminal;
 }
@@ -234,7 +258,10 @@ async function openSession(id) {
   $("empty").hidden = true;
   $("session").hidden = false;
   $("events").textContent = "";
+  $("transcript").textContent = "";
   state.draft = null;
+  state.toolCalls = new Map();
+  showPane("thread");
   if (location.hash !== "#/sessions/" + id) {
     history.replaceState(null, "", "#/sessions/" + id);
   }
@@ -264,6 +291,7 @@ function closeSocket() {
 async function connect(id) {
   closeSocket();
   state.draft = null;
+  state.toolCalls = new Map();
   $("events").textContent = "";
   setConn("connecting…", false);
   let ticket;
@@ -290,8 +318,7 @@ async function connect(id) {
     state.ws = null;
     setConn("disconnected", false);
     const sess = state.session;
-    const terminal = sess && ["completed", "failed", "expired"].includes(sess.status);
-    if (!terminal && state.current === id) {
+    if (!(sess && terminalStatus(sess.status)) && state.current === id) {
       state.reconnectTimer = setTimeout(() => connect(id), 2500);
     }
   };
@@ -331,37 +358,21 @@ function handlePayload(payload) {
       }
       break;
     }
-    case "tool_call": {
-      const data = ev.data || {};
-      const box = el("div", "event tool");
-      box.appendChild(el("div", "who", "tool call · " + (data.tool || "unknown")));
-      const details = el("details");
-      details.appendChild(el("summary", null, "arguments"));
-      const pre = el("pre", null, prettyJSON(data.arguments));
-      details.appendChild(pre);
-      box.appendChild(details);
-      events.appendChild(box);
+    case "tool_call":
+      addToolCall(ev);
       break;
-    }
-    case "tool_result": {
-      const data = ev.data || {};
-      const box = el("div", "event tool");
-      box.appendChild(el("div", "who", "tool result · " + (data.tool || "unknown") + (data.error ? " · error" : "")));
-      const details = el("details");
-      details.appendChild(el("summary", null, "output"));
-      details.appendChild(el("pre", null, ev.text || ""));
-      box.appendChild(details);
-      events.appendChild(box);
+    case "tool_result":
+      addToolResult(ev);
       break;
-    }
     case "status": {
       addEvent("status", "status", ev.text || (ev.data && ev.data.status) || "");
       if (ev.data && ev.data.status && state.session) {
         const next = Object.assign({}, state.session, { status: ev.data.status });
         updateHeader(next);
-        if (["completed", "failed", "expired"].includes(ev.data.status)) {
+        if (terminalStatus(ev.data.status)) {
           closeSocket();
           loadSessions().catch(() => {});
+          if (state.pane === "transcript") loadTranscript();
         }
       }
       break;
@@ -385,6 +396,50 @@ function handlePayload(payload) {
   }
 
   if (stick) events.scrollTop = events.scrollHeight;
+}
+
+// addToolCall opens one inspector row. The row holds the arguments now and
+// gains the output when the matching result arrives.
+function addToolCall(ev) {
+  const data = ev.data || {};
+  const name = data.tool || "unknown";
+  const box = el("div", "event tool");
+  box.appendChild(el("div", "who", "tool · " + name));
+  if (data.arguments) {
+    const details = el("details");
+    details.appendChild(el("summary", null, "arguments"));
+    details.appendChild(el("pre", "args", prettyJSON(data.arguments)));
+    box.appendChild(details);
+  }
+  const output = el("div", "output pending", "waiting for output…");
+  box.appendChild(output);
+  $("events").appendChild(box);
+  if (data.call_id) state.toolCalls.set(data.call_id, { box, output, name, error: false });
+}
+
+// addToolResult attaches output to its call. A result with no matching call,
+// as after the retained-events window, keeps its own row rather than vanishing.
+function addToolResult(ev) {
+  const data = ev.data || {};
+  const text = ev.text || "";
+  const entry = data.call_id ? state.toolCalls.get(data.call_id) : null;
+  if (entry) {
+    entry.output.className = "output" + (data.error ? " error" : "");
+    entry.output.textContent = text || "(no output)";
+    if (data.error) {
+      entry.box.classList.add("failed");
+    } else {
+      entry.box.classList.remove("failed");
+    }
+    return;
+  }
+  const box = el("div", "event tool");
+  box.appendChild(el("div", "who", "tool result · " + (data.tool || "unknown") + (data.error ? " · error" : "")));
+  const details = el("details");
+  details.appendChild(el("summary", null, "output"));
+  details.appendChild(el("pre", null, text));
+  box.appendChild(details);
+  $("events").appendChild(box);
 }
 
 function addEvent(kind, who, text, returnRefs) {
@@ -417,6 +472,56 @@ async function sendMessage(text) {
   state.ws.send(JSON.stringify({ type: "user_message", text }));
 }
 
+// loadTranscript reads the stored bundle through the transcript route. It is
+// the reading view for a finalized session, and it is the same order the CLI
+// `mayfly transcript` prints.
+async function loadTranscript() {
+  if (!state.current) return;
+  const box = $("transcript");
+  box.textContent = "";
+  box.appendChild(el("p", "empty-note", "Loading transcript…"));
+  let data;
+  try {
+    data = await api("/api/v1/sessions/" + encodeURIComponent(state.current) + "/transcript");
+  } catch (err) {
+    box.textContent = "";
+    box.appendChild(el("p", "empty-note", "Transcript is not available yet: " + err.message));
+    return;
+  }
+  box.textContent = "";
+  const head = el("div", "transcript-head");
+  const bits = [];
+  if (data.session.agent) bits.push("agent " + data.session.agent);
+  if (data.session.model) bits.push("model " + data.session.model);
+  bits.push("messages " + data.conversation.length);
+  head.textContent = bits.join("  ·  ");
+  box.appendChild(head);
+  if (data.session.system_prompt) {
+    const system = el("details", "turn");
+    system.appendChild(el("summary", "who", "agent prompt"));
+    system.appendChild(el("pre", null, data.session.system_prompt));
+    box.appendChild(system);
+  }
+  if (!data.conversation.length) {
+    box.appendChild(el("p", "empty-note", "The model ran no messages."));
+    return;
+  }
+  data.conversation.forEach((m, i) => {
+    const turn = el("div", "turn " + (m.role || "unknown"));
+    turn.appendChild(el("div", "who", "#" + (i + 1) + " " + (m.role || "unknown") + (m.images ? " · " + m.images + " image(s)" : "")));
+    if (m.content) {
+      turn.appendChild(el("div", null, m.content));
+    }
+    for (const call of m.tool_calls || []) {
+      const details = el("details");
+      details.appendChild(el("summary", null, "call " + (call.name || "unknown")));
+      if (call.arguments) details.appendChild(el("pre", null, prettyJSON(call.arguments)));
+      turn.appendChild(details);
+    }
+    box.appendChild(turn);
+  });
+}
+
 async function downloadArtifact() {
   if (!state.current) return;
   const res = await fetch("/api/v1/sessions/" + encodeURIComponent(state.current) + "/artifact", {
@@ -439,6 +544,11 @@ async function downloadArtifact() {
 
 function bindUI() {
   $("settings").addEventListener("click", openAuth);
+  $("tab-thread").addEventListener("click", () => showPane("thread"));
+  $("tab-transcript").addEventListener("click", () => {
+    showPane("transcript");
+    loadTranscript();
+  });
   $("refresh").addEventListener("click", () => { loadSessions().catch((e) => toast(e.message)); });
 
   $("auth-form").addEventListener("submit", async (event) => {

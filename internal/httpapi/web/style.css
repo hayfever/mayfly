@@ -130,6 +130,8 @@ main {
 .empty h1 { color: var(--fg); font-size: 22px; margin-bottom: 8px; }
 
 .session { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+/* The hidden attribute must win over the flex display below. */
+.session[hidden] { display: none; }
 .session-head {
   display: flex;
   justify-content: space-between;
@@ -155,6 +157,31 @@ main {
 .badge.closing { color: var(--warn); border-color: var(--warn); }
 .badge.completed { color: var(--muted); }
 .badge.failed, .badge.expired { color: var(--danger); border-color: var(--danger); }
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 18px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.tab {
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 7px 7px 0 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 6px 14px;
+}
+.tab.active {
+  background: var(--panel-2);
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.pane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+/* display:flex would otherwise override the hidden attribute on a pane. */
+.pane[hidden] { display: none; }
 
 .events {
   flex: 1;
@@ -189,6 +216,43 @@ main {
 .event.artifact { border-color: var(--ok); }
 .event details summary { cursor: pointer; color: var(--muted); }
 .event pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* A tool call and its result are one inspector row: the call, its arguments,
+   and the output under the same heading. */
+.event.tool .args, .event.tool .output { margin: 4px 0 0; }
+.event.tool .output.error { color: var(--danger); }
+.event.tool .pending { color: var(--muted); font-style: italic; }
+
+.transcript {
+  flex: 1;
+  overflow: auto;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.transcript-head { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.transcript .turn {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 12px;
+  background: var(--panel);
+  max-width: 900px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.transcript .turn .who {
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 3px;
+}
+.transcript .turn.user { border-color: var(--accent); background: var(--panel-2); }
+.transcript .turn.tool { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--tool); }
+.transcript .turn details summary { cursor: pointer; color: var(--muted); }
+.transcript .turn pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.transcript .empty-note { color: var(--muted); font-size: 13px; }
 
 .composer {
   display: flex;
