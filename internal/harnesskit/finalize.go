@@ -29,13 +29,16 @@ import (
 // session.json, events.jsonl, conversation.jsonl, traces.jsonl when present,
 // and the workspace under files/.
 //
-// reason is the close reason, and runErr marks the session failed. A nil runErr
-// reports completed.
-func Finalize(ctx context.Context, client *platformclient.Client, cfg sessioncfg.Config, runErr error) error {
+// reason is the close reason the control plane reports, and runErr marks the
+// session failed. A nil runErr reports completed.
+func Finalize(ctx context.Context, client *platformclient.Client, cfg sessioncfg.Config, reason string, runErr error) error {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
+	}
+	if reason == "" {
+		reason = "closed"
 	}
 	status := "completed"
 	if runErr != nil {
@@ -49,13 +52,11 @@ func Finalize(ctx context.Context, client *platformclient.Client, cfg sessioncfg
 		Harness:      cfg.Harness,
 		Model:        cfg.Model,
 		Status:       status,
+		Reason:       reason,
 		CreatedAt:    cfg.CreatedAt,
 		FinishedAt:   time.Now().UTC(),
 		AgentVersion: version.Version,
 		Partial:      runErr != nil,
-	}
-	if runErr != nil {
-		manifest.Reason = "failed"
 	}
 	for _, s := range cfg.Skills {
 		manifest.Skills = append(manifest.Skills, s.Name)
@@ -137,7 +138,11 @@ func Finalize(ctx context.Context, client *platformclient.Client, cfg sessioncfg
 	if err != nil {
 		return reportFailure(ctx, client, "upload artifact: "+err.Error(), runErr)
 	}
-	if err := client.Emit(ctx, model.Event{
+	// The artifact event is informational. A failed post must not skip the
+	// finalize: the bundle is already stored, and a session that never reports
+	// terminal status gets a fallback partial bundle after the grace period.
+	// The built-in runtime logs and continues for the same reason.
+	_ = client.Emit(ctx, model.Event{
 		Type:  model.EventArtifact,
 		Actor: "harness",
 		Text:  "Artifact exported.",
@@ -147,9 +152,7 @@ func Finalize(ctx context.Context, client *platformclient.Client, cfg sessioncfg
 			Size:   artifact.Size,
 			SHA256: artifact.SHA256,
 		},
-	}); err != nil {
-		return err
-	}
+	})
 	finalStatus := model.StatusCompleted
 	errMsg := ""
 	if runErr != nil {
@@ -183,6 +186,20 @@ func readFileIfExists(path string) ([]byte, error) {
 		return nil, err
 	}
 	return data, nil
+}
+
+// Prepare creates the workspace and artifact directories. The control plane
+// mounts them, but a mount that is not created yet, and a local run with a
+// fresh state directory, both need them before the harness opens its event log
+// or the bundle. The built-in runtime creates them in agent.New for the same
+// reason.
+func Prepare(cfg sessioncfg.Config) error {
+	for _, dir := range []string{cfg.WorkspaceDir, cfg.ArtifactsDir} {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return fmt.Errorf("create %s: %w", dir, err)
+		}
+	}
+	return nil
 }
 
 // LoadConfig reads and validates the session config the control plane mounted.

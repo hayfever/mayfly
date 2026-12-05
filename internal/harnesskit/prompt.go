@@ -1,4 +1,4 @@
-package agent
+package harnesskit
 
 import (
 	"fmt"
@@ -7,10 +7,12 @@ import (
 	"github.com/hayfever/mayfly/internal/sessioncfg"
 )
 
-// systemPrompt builds the model instructions from the agent prompt, runtime
+// SystemPrompt builds the model instructions from the agent prompt, runtime
 // facts, and skills. A custom agent prompt replaces the built-in persona but
-// still gets the environment and safety rules.
-func systemPrompt(cfg sessioncfg.Config) string {
+// still gets the environment and safety rules. The built-in loop and an
+// alternate harness both use it, so a harness sees the same instructions the
+// built-in loop would.
+func SystemPrompt(cfg sessioncfg.Config) string {
 	var b strings.Builder
 	if strings.TrimSpace(cfg.SystemPrompt) != "" {
 		b.WriteString(strings.TrimSpace(cfg.SystemPrompt))

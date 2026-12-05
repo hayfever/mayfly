@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/hayfever/mayfly/internal/llm"
 	"github.com/hayfever/mayfly/internal/model"
 	"github.com/hayfever/mayfly/internal/platformclient"
 )
@@ -24,11 +27,12 @@ type claudeEvent struct {
 			Text string `json:"text"`
 			ID   string `json:"id"`
 			Name string `json:"name"`
-			// Input is an object; a tool_result names its call in ToolUseID and
-			// carries its text in Content.
+			// Input is an object; a tool_result names its call in ToolUseID,
+			// carries its text in Content, and marks a failed tool on the block.
 			Input     json.RawMessage `json:"input"`
 			Content   json.RawMessage `json:"content"`
 			ToolUseID string          `json:"tool_use_id"`
+			IsError   bool            `json:"is_error"`
 		} `json:"content"`
 	} `json:"message"`
 	IsError bool   `json:"is_error"`
@@ -37,14 +41,23 @@ type claudeEvent struct {
 }
 
 // ReadClaudeEvents translates Claude Code's JSONL stream into Mayfly thread
-// events. It posts each event and mirrors it to the local log.
-func ReadClaudeEvents(ctx context.Context, r io.Reader, client *platformclient.Client, events *EventLog, logger *slog.Logger) {
+// events. It posts each event, mirrors it to the local log, and records the
+// model-visible message when conv is non-nil so the bundle carries the
+// conversation the transcript reads.
+func ReadClaudeEvents(ctx context.Context, r io.Reader, client *platformclient.Client, events *EventLog, conv *ConversationLog, logger *slog.Logger) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64<<10), 16<<20)
 	for sc.Scan() {
 		line := sc.Bytes()
 		if len(strings.TrimSpace(string(line))) == 0 {
 			continue
+		}
+		for _, msg := range MessagesFromClaudeLine(line) {
+			if conv != nil {
+				if err := conv.Append(msg); err != nil {
+					logger.Warn("record conversation", "error", err)
+				}
+			}
 		}
 		for _, ev := range TranslateClaudeLine(line, logger) {
 			ev.Time = time.Now().UTC()
@@ -110,7 +123,9 @@ func TranslateClaudeLine(line []byte, logger *slog.Logger) []model.Event {
 				Type:  model.EventToolResult,
 				Actor: "agent",
 				Text:  toolResultContent(block.Content),
-				Data:  model.ToolResultData{Tool: block.Name, CallID: block.ToolUseID, Error: ev.IsError},
+				// A failed tool is marked on the block; the top-level flag
+				// covers a failed turn. Either makes the result an error.
+				Data: model.ToolResultData{Tool: block.Name, CallID: block.ToolUseID, Error: ev.IsError || block.IsError},
 			})
 		}
 	case "result":
@@ -162,4 +177,82 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// ConversationLog appends the model-visible messages to a JSONL file so the
+// bundle carries the same conversation the transcript route reads.
+type ConversationLog struct {
+	file *os.File
+	mu   sync.Mutex
+}
+
+// OpenConversation opens or creates the conversation log.
+func OpenConversation(path string) (*ConversationLog, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o640)
+	if err != nil {
+		return nil, err
+	}
+	return &ConversationLog{file: f}, nil
+}
+
+// Append writes one message.
+func (c *ConversationLog) Append(m llm.Message) error {
+	line, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, err = c.file.Write(append(line, '\n'))
+	return err
+}
+
+// Close closes the log.
+func (c *ConversationLog) Close() error {
+	if c == nil || c.file == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.file.Close()
+}
+
+// MessagesFromClaudeLine returns the model-visible messages one stream-json
+// line stands for, so the bundle records the conversation. A text block is an
+// assistant message, a tool_use block is an assistant message carrying the
+// call, and a tool_result block is a tool message answering it.
+func MessagesFromClaudeLine(line []byte) []llm.Message {
+	var ev claudeEvent
+	if err := json.Unmarshal(line, &ev); err != nil || ev.Message == nil {
+		return nil
+	}
+	var out []llm.Message
+	for _, block := range ev.Message.Content {
+		switch block.Type {
+		case "text":
+			if block.Text != "" {
+				out = append(out, llm.Message{Role: "assistant", Content: block.Text})
+			}
+		case "tool_use":
+			args := "{}"
+			if len(block.Input) > 0 {
+				args = string(block.Input)
+			}
+			out = append(out, llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{
+				ID:   block.ID,
+				Type: "function",
+				Function: llm.FunctionCall{
+					Name:      block.Name,
+					Arguments: args,
+				},
+			}}})
+		case "tool_result":
+			out = append(out, llm.Message{
+				Role:       "tool",
+				ToolCallID: block.ToolUseID,
+				Content:    toolResultContent(block.Content),
+			})
+		}
+	}
+	return out
 }

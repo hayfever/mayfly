@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"github.com/hayfever/mayfly/internal/harnesskit"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ func TestSystemPromptCustomAgent(t *testing.T) {
 		}},
 		MCPServers: []sessioncfg.MCPServer{{Name: "echo"}},
 	}
-	out := systemPrompt(cfg)
+	out := harnesskit.SystemPrompt(cfg)
 	for _, want := range []string{"You are the triage agent.", "Agent: triage", "Session: s1", "MCP servers configured: echo", "## Skill: incident-triage", "Check evidence."} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, out)
@@ -31,7 +32,7 @@ func TestSystemPromptCustomAgent(t *testing.T) {
 
 func TestSystemPromptBuiltIn(t *testing.T) {
 	cfg := sessioncfg.Config{SessionID: "s1", Model: "m", WorkspaceDir: "/workspace"}
-	out := systemPrompt(cfg)
+	out := harnesskit.SystemPrompt(cfg)
 	if !strings.HasPrefix(out, "You are Mayfly") {
 		t.Fatalf("unexpected built-in prompt: %s", out)
 	}

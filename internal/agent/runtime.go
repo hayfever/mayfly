@@ -16,6 +16,7 @@ import (
 
 	"github.com/hayfever/mayfly/internal/content"
 	"github.com/hayfever/mayfly/internal/gateway"
+	"github.com/hayfever/mayfly/internal/harnesskit"
 	"github.com/hayfever/mayfly/internal/journal"
 	"github.com/hayfever/mayfly/internal/llm"
 	"github.com/hayfever/mayfly/internal/mcp"
@@ -114,7 +115,7 @@ func New(cfg sessioncfg.Config, token string, logger *slog.Logger) (*Runtime, er
 		journal:      platform,
 		trace:        trace,
 		events:       events,
-		system:       systemPrompt(cfg),
+		system:       harnesskit.SystemPrompt(cfg),
 		fatalCh:      make(chan error, 1),
 		imagesBudget: content.NewBudget(cfg.ContentLimits().MaxSessionImageBytes, conv.ImageBytes()),
 	}, nil

@@ -8,10 +8,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/hayfever/mayfly/internal/llm"
 	"github.com/hayfever/mayfly/internal/model"
 	"github.com/hayfever/mayfly/internal/platformclient"
 )
@@ -45,6 +47,13 @@ func TestTranslateClaudeLine(t *testing.T) {
 				Data: model.ToolResultData{Tool: "", CallID: "toolu_1", Error: false}}},
 		},
 		{
+			// A failed tool is marked on the block, not the top-level event.
+			name: "failed tool_result",
+			line: `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","is_error":true,"content":"exit status 1"}]}}`,
+			want: []model.Event{{Type: model.EventToolResult, Actor: "agent", Text: "exit status 1",
+				Data: model.ToolResultData{Tool: "", CallID: "toolu_2", Error: true}}},
+		},
+		{
 			name: "unknown type",
 			line: `{"type":"system","subtype":"init"}`,
 			want: nil,
@@ -69,6 +78,9 @@ func TestTranslateClaudeLine(t *testing.T) {
 					gotData, _ := model.DataAs[model.ToolResultData](got[i].Data)
 					if gotData.CallID != wantData.CallID {
 						t.Fatalf("event %d call_id = %q, want %q", i, gotData.CallID, wantData.CallID)
+					}
+					if gotData.Error != wantData.Error {
+						t.Fatalf("event %d error = %v, want %v", i, gotData.Error, wantData.Error)
 					}
 				}
 			}
@@ -129,7 +141,7 @@ func TestReadClaudeEventsPostsEachEvent(t *testing.T) {
 		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_9","name":"Bash","input":{"command":"ls"}}]}}`,
 		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_9","content":"a.txt"}]}}`,
 	}, "\n")
-	ReadClaudeEvents(context.Background(), bytes.NewReader([]byte(stream)), client, log, logger)
+	ReadClaudeEvents(context.Background(), bytes.NewReader([]byte(stream)), client, log, nil, logger)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -141,5 +153,52 @@ func TestReadClaudeEventsPostsEachEvent(t *testing.T) {
 		if posted[i].Type != want {
 			t.Fatalf("event %d = %s, want %s", i, posted[i].Type, want)
 		}
+	}
+}
+
+// TestMessagesFromClaudeLine covers the conversation record the bundle carries.
+// Without it the transcript route reports zero messages for a session that
+// ran, because the adapter never wrote conversation.jsonl.
+func TestMessagesFromClaudeLine(t *testing.T) {
+	got := MessagesFromClaudeLine([]byte(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Checking."}]}}`))
+	if len(got) != 1 || got[0].Role != "assistant" || got[0].Content != "Checking." {
+		t.Fatalf("text message = %+v", got)
+	}
+	got = MessagesFromClaudeLine([]byte(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}`))
+	if len(got) != 1 || len(got[0].ToolCalls) != 1 || got[0].ToolCalls[0].Function.Name != "Bash" {
+		t.Fatalf("tool call = %+v", got)
+	}
+	got = MessagesFromClaudeLine([]byte(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"a.txt"}]}}`))
+	if len(got) != 1 || got[0].Role != "tool" || got[0].ToolCallID != "toolu_1" || got[0].Content != "a.txt" {
+		t.Fatalf("tool result = %+v", got)
+	}
+	if got := MessagesFromClaudeLine([]byte(`{"type":"system"}`)); got != nil {
+		t.Fatalf("system line produced messages: %+v", got)
+	}
+}
+
+// TestConversationLogRoundTrip writes a message and decodes the file it wrote.
+func TestConversationLogRoundTrip(t *testing.T) {
+	path := t.TempDir() + "/conversation.jsonl"
+	log, err := OpenConversation(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := log.Append(llm.Message{Role: "assistant", Content: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got llm.Message
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Role != "assistant" || got.Content != "hi" {
+		t.Fatalf("message = %+v", got)
 	}
 }
