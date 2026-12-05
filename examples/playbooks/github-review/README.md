@@ -100,10 +100,13 @@ delivery, so a template can reach any field without a code change.
 
 ## 4. Prove the path
 
-Start the stack, then send a delivery with the local unsigned trigger:
+Start the stack, then send a delivery. The local configuration declares a
+`github` trigger with `allow_unsigned: true` under the name `github`; the
+`github-pr` name below is the one this playbook adds in step 1. Either declare
+that trigger or post to `/hooks/github` locally:
 
 ```bash
-curl -sS http://localhost:8080/hooks/github-pr \
+curl -sS http://localhost:8080/hooks/github \
   -H 'Content-Type: application/json' \
   -H 'X-GitHub-Event: pull_request' \
   -H 'X-GitHub-Delivery: 00000000-0000-0000-0000-000000000001' \

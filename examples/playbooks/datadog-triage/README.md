@@ -123,11 +123,13 @@ and every call is written to the tool ledger before it reaches GitHub.
 
 ## 5. Prove the path
 
-Start the stack, then send a signed delivery. The local configuration has the
-`datadog` trigger unsigned, so a plain POST is enough there:
+Start the stack, then send a plain POST. The local configuration declares a
+`datadog` trigger with `allow_unsigned: true` under the name `datadog`; the
+`datadog-incident` name below is the one this playbook adds to the config in
+step 2. Either declare that trigger or post to `/hooks/datadog` locally:
 
 ```bash
-curl -sS http://localhost:8080/hooks/datadog-incident \
+curl -sS http://localhost:8080/hooks/datadog \
   -H 'Content-Type: application/json' \
   -d '{
     "title": "checkout latency p99 over 2s",

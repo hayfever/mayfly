@@ -290,8 +290,7 @@ agents:
         model: claude-sonnet-4-5
 ```
 
-The adapter reads `/etc/mayfly/claude-env` if present and otherwise uses the
-environment the agent set. It must set:
+The adapter sets these in the child environment:
 
 ```text
 ANTHROPIC_BASE_URL=<session.json platform_url>
@@ -299,11 +298,14 @@ ANTHROPIC_AUTH_TOKEN=<MAYFLY_SESSION_TOKEN>
 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 ```
 
-The adapter runs `claude -p --output-format stream-json --verbose` with the
-session prompt, translates the JSON stream into `assistant_message` and
-`tool_call` events, copies the workspace into the bundle, and calls
-`/finalize`. [examples/claude-code](../examples/claude-code/README.md) has the
-Dockerfile and the full adapter.
+It runs `claude -p --output-format stream-json --verbose --system-prompt
+<composed prompt>`, where the prompt is the one `harnesskit.SystemPrompt`
+builds for the built-in loop: the agent persona, the runtime facts, and every
+selected skill body. It translates the JSON stream into `assistant_message`,
+`tool_call`, and `tool_result` events, watches the inbox for a close request,
+and calls `harnesskit.Finalize`.
+[examples/claude-code](../examples/claude-code/README.md) has the Dockerfile
+and the build steps.
 
 Claude Code's own built-in tools run inside the session and do not pass through
 the gateway, so they are outside the tool ledger. Grant Claude Code's tools
@@ -313,15 +315,14 @@ limitation in [README.md](../README.md#known-limitations).
 ### Codex
 
 Codex speaks the OpenAI chat-completions API, which is the broker's native
-shape. The adapter runs `codex exec` with `OPENAI_BASE_URL` set to the control
-plane and `OPENAI_API_KEY` set to the session token, and translates the JSONL
-event stream into Mayfly events. [examples/codex](../examples/codex/README.md)
-has the Dockerfile and the adapter.
+shape, but only on a build that still allows `wire_api = "chat"`. Codex 0.169
+and later accept only the Responses API for a custom provider and reject that
+setting at startup, so those builds cannot reach the broker at all.
 
-Newer Codex builds accept only the Responses API for a custom provider, and a
-build that rejects `wire_api = "chat"` cannot talk to the broker. The example
-pins a Codex version that still speaks chat completions; read the README before
-you upgrade it.
+[examples/codex](../examples/codex/README.md) therefore ships the manifest and
+the two supported paths: a pinned chat-completions build pointed at the broker,
+or a Responses-to-chat translator in front of it, as LiteLLM sits in front of a
+provider in [providers.md](providers.md). No adapter is committed.
 
 ## Failure behavior
 

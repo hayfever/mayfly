@@ -145,11 +145,31 @@ result.
 
 ## 4. Prove the path
 
-Run the plan check first. It loads the bundle, compiles every schedule, and
-exits without starting the control plane:
+The file above is a bundle, not a control-plane config. Point a config at its
+directory with `agents.dirs`, then run the plan check, which loads the bundle,
+compiles every schedule, and exits without starting the control plane:
+
+```yaml
+# scheduled-check.yaml
+version: 1
+server:
+  addr: ":8080"
+  public_url: "http://localhost:8080"
+  token_env: MAYFLY_API_TOKEN
+runtime:
+  backend: local
+  agent_binary: ./bin/mayfly-agent
+  state_dir: ./.mayfly
+sources:
+  state_path: ./.mayfly/schedule.db
+agents:
+  dirs: [./examples/playbooks/scheduled-source]
+skills:
+  dirs: [./examples/skills]
+```
 
 ```bash
-./bin/mayflyd -check -config examples/playbooks/scheduled-source/config.yaml
+FIRECRAWL_API_KEY=... ./bin/mayflyd -check -config scheduled-check.yaml
 ```
 
 ```text
