@@ -48,11 +48,6 @@ var apiScopes = []string{
 	ScopeSchedulesWrite,
 }
 
-// ScopeNames returns every valid scope.
-func ScopeNames() []string {
-	return append([]string(nil), apiScopes...)
-}
-
 // ValidScope reports whether name is a scope the control plane enforces.
 func ValidScope(name string) bool {
 	for _, scope := range apiScopes {

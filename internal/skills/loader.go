@@ -64,11 +64,6 @@ func Load(dirs []string, sources []Source, opts Options) ([]sessioncfg.Skill, er
 	return loader.out, nil
 }
 
-// LoadDirs reads every Markdown skill under the given directories.
-func LoadDirs(dirs []string) ([]sessioncfg.Skill, error) {
-	return Load(dirs, nil, Options{})
-}
-
 type skillLoader struct {
 	out      []sessioncfg.Skill
 	seen     map[string]string

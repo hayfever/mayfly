@@ -89,7 +89,7 @@ func TestPlaybooksLoad(t *testing.T) {
 	// The examples live in the repository, not in a test temp directory.
 	root := filepath.Join("..", "..", "examples")
 	skillDir := filepath.Join(root, "skills")
-	loaded, err := skills.LoadDirs([]string{skillDir})
+	loaded, err := skills.Load([]string{skillDir}, nil, skills.Options{})
 	if err != nil {
 		t.Fatalf("load example skills: %v", err)
 	}

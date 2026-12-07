@@ -72,13 +72,6 @@ func (e *emitter) Emit(ctx context.Context, typ model.EventType, actor, text str
 	e.emit(ctx, "", typ, actor, text, data)
 }
 
-// EmitStep emits an event that belongs to one journaled step. The control
-// plane drops a repeated StepKey so re-running a step that never reached the
-// journal does not duplicate its thread message.
-func (e *emitter) EmitStep(ctx context.Context, stepKey string, typ model.EventType, actor, text string, data model.EventData) {
-	e.emit(ctx, stepKey, typ, actor, text, data)
-}
-
 // EmitRecord emits one recorded step event.
 func (e *emitter) EmitRecord(ctx context.Context, stepKey string, ev journal.StepEvent) {
 	e.emit(ctx, stepKey, model.EventType(ev.Type), ev.Actor, ev.Text, ev.Data)

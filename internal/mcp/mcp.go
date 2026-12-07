@@ -101,17 +101,6 @@ func NewStdioExact(ctx context.Context, name, command string, args, env []string
 	return &Client{name: name, transport: t}, nil
 }
 
-// NewHTTP returns an uninitialized Streamable HTTP client.
-func NewHTTP(name, url, token string, headers map[string]string) *Client {
-	var perRequest func(*http.Request)
-	if token != "" {
-		perRequest = func(r *http.Request) {
-			r.Header.Set("Authorization", "Bearer "+token)
-		}
-	}
-	return NewHTTPWithClient(name, url, headers, defaultHTTPClient(), perRequest)
-}
-
 // NewHTTPWithClient returns an uninitialized Streamable HTTP client that uses
 // client for every request. perRequest can change each request, for example to
 // add a credential the client's transport does not know.

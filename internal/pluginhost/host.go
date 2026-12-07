@@ -232,15 +232,6 @@ func (h *Host) RequiredErr() error {
 	return errors.Join(h.required...)
 }
 
-// Tools returns every model-visible tool, sorted by name.
-func (h *Host) Tools() []Tool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	out := make([]Tool, len(h.tools))
-	copy(out, h.tools)
-	return out
-}
-
 // Tool returns one tool by its model-visible name.
 func (h *Host) Tool(name string) (Tool, bool) {
 	h.mu.Lock()

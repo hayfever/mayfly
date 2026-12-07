@@ -258,14 +258,6 @@ func (m *Manager) pendingAdoptions() map[string]struct{} {
 	return out
 }
 
-// pendingAdoption reports whether id is waiting for adoption.
-func (m *Manager) pendingAdoption(id string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	_, ok := m.adoptPending[id]
-	return ok
-}
-
 // liveSessionIDs returns the sessions this control plane is running. Objects
 // of these sessions must never be collected.
 func (m *Manager) liveSessionIDs() map[string]struct{} {

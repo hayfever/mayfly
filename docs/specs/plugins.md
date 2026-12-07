@@ -1100,7 +1100,9 @@ The host never talks to the gateway; `internal/agent` does.
 - `(*Client).Exited() <-chan struct{}` (stdio only; nil for HTTP).
 - `stdioTransport.Close` gains SIGTERM before SIGKILL.
 - `NewHTTPWithClient(name, url string, headers map[string]string, client *http.Client, perRequest func(*http.Request)) *Client`.
-  `NewHTTP(name, url, token, headers)` keeps its signature and calls it.
+  `NewHTTP(name, url, token, headers)` kept its signature and called it during
+  the 0.3 series; the 1.0 cleanup removed it, because every production caller
+  supplies its own client and credential hook.
 - A Unix-socket option, a client whose `Transport.DialContext` dials
   the socket, with URL `http://plugin/mcp`.
 

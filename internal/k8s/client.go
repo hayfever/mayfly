@@ -44,10 +44,10 @@ func NewClient(namespace string) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create kubernetes client: %w", err)
 	}
-	return &Client{cs: cs, namespace: namespace}, nil
+	return NewForClient(cs, namespace), nil
 }
 
-// NewForClient wraps an existing clientset, used by tests.
+// NewForClient wraps an existing clientset in a namespaced client.
 func NewForClient(cs kubernetes.Interface, namespace string) *Client {
 	return &Client{cs: cs, namespace: namespace}
 }

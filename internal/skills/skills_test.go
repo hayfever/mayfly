@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestLoadDirsSkipsHiddenDirectories(t *testing.T) {
+func TestLoadSkipsHiddenDirectories(t *testing.T) {
 	dir := t.TempDir()
 	write := func(rel, body string) {
 		path := filepath.Join(dir, rel)
@@ -19,7 +19,7 @@ func TestLoadDirsSkipsHiddenDirectories(t *testing.T) {
 	}
 	write("incident.md", "---\nname: incident\n---\nbody")
 	write(".20260101/incident.md", "---\nname: incident\n---\nbody")
-	loaded, err := LoadDirs([]string{dir})
+	loaded, err := Load([]string{dir}, nil, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,14 +28,14 @@ func TestLoadDirsSkipsHiddenDirectories(t *testing.T) {
 	}
 }
 
-func TestLoadDirsRejectsDuplicateNames(t *testing.T) {
+func TestLoadRejectsDuplicateNames(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"a.md", "b.md"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("---\nname: same\n---\nbody"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := LoadDirs([]string{dir}); err == nil {
+	if _, err := Load([]string{dir}, nil, Options{}); err == nil {
 		t.Fatal("expected duplicate name error")
 	}
 }

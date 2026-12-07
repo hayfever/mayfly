@@ -51,7 +51,7 @@ func TestDeleteRefusesLateAdoptionRegistration(t *testing.T) {
 	if _, ok := m.Get("race"); ok {
 		t.Fatal("the deleted session is listed again")
 	}
-	if m.pendingAdoption("race") {
+	if _, ok := m.pendingAdoptions()["race"]; ok {
 		t.Fatal("the deleted session went back into the retry set")
 	}
 	if stored, _ := records.List(ctx); len(stored) != 0 {

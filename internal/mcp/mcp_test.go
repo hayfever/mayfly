@@ -221,7 +221,9 @@ func TestHTTPClientAndAuth(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	client := NewHTTP("remote", server.URL+"/mcp", "session-token", nil)
+	client := NewHTTPWithClient("remote", server.URL+"/mcp", nil, nil, func(r *http.Request) {
+		r.Header.Set("Authorization", "Bearer session-token")
+	})
 	if err := client.Initialize(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +411,7 @@ func testLogger() *slog.Logger {
 func TestHTTPImageContent(t *testing.T) {
 	server := httptest.NewServer(stub.MCPHandler())
 	defer server.Close()
-	client := NewHTTP("images", server.URL+"/mcp", "", nil)
+	client := NewHTTPWithClient("images", server.URL+"/mcp", nil, nil, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := client.Initialize(ctx); err != nil {
@@ -536,7 +538,7 @@ func TestHTTPImageOverSSE(t *testing.T) {
 	const imageBytes = 5 << 20
 	server := httptest.NewServer(stub.MCPHandlerWithOptions(stub.MCPOptions{SSE: true, ImageBytes: imageBytes}))
 	defer server.Close()
-	client := NewHTTP("sse", server.URL+"/mcp", "", nil)
+	client := NewHTTPWithClient("sse", server.URL+"/mcp", nil, nil, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	if err := client.Initialize(ctx); err != nil {
@@ -560,7 +562,7 @@ func TestHTTPImageOverSSE(t *testing.T) {
 func TestHTTPOversizeImageOverSSE(t *testing.T) {
 	server := httptest.NewServer(stub.MCPHandlerWithOptions(stub.MCPOptions{SSE: true, ImageBytes: 5 << 20}))
 	defer server.Close()
-	client := NewHTTP("sse", server.URL+"/mcp", "", nil)
+	client := NewHTTPWithClient("sse", server.URL+"/mcp", nil, nil, nil)
 	client.SetContentLimits(content.Limits{MaxImageBytes: 1 << 20, MaxResultImageBytes: 1 << 20, MaxSessionImageBytes: 2 << 20})
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

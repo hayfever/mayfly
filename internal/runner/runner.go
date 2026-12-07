@@ -3,7 +3,6 @@ package runner
 
 import (
 	"context"
-	"time"
 
 	"github.com/hayfever/mayfly/internal/sessioncfg"
 )
@@ -53,21 +52,4 @@ type Runner interface {
 	// graceful shutdown.
 	Stop(ctx context.Context, handle Handle, force bool) error
 	Logs(ctx context.Context, handle Handle, maxBytes int64) (string, error)
-}
-
-// WaitDone waits for a local runtime to exit, or for the context to end.
-func WaitDone(ctx context.Context, done <-chan struct{}, timeout time.Duration) bool {
-	if done == nil {
-		return false
-	}
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case <-done:
-		return true
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return false
-	}
 }

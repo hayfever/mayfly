@@ -863,7 +863,7 @@ func TestDeleteCleansPendingAdoptionSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Shutdown(context.Background())
-	if !m.pendingAdoption("d1") {
+	if _, ok := m.pendingAdoptions()["d1"]; !ok {
 		t.Fatal("the session was not left pending after a failed read")
 	}
 	// The API recovers; the cleanup path must not depend on the read that
@@ -874,7 +874,7 @@ func TestDeleteCleansPendingAdoptionSession(t *testing.T) {
 		t.Fatalf("delete a pending session: %v", err)
 	}
 
-	if m.pendingAdoption("d1") {
+	if _, ok := m.pendingAdoptions()["d1"]; ok {
 		t.Fatal("the pending id survived delete")
 	}
 	if _, ok := m.Get("d1"); ok {
@@ -1045,7 +1045,7 @@ func TestAdoptionWithoutRecordIsListedAndRetried(t *testing.T) {
 	if got.Status != model.StatusFailed || !strings.Contains(got.Error, "after 1 attempt:") {
 		t.Fatalf("first settlement = %+v", got)
 	}
-	if !m.pendingAdoption("n1") {
+	if _, ok := m.pendingAdoptions()["n1"]; !ok {
 		t.Fatal("the first failure stopped the retry")
 	}
 	assertSessionObjects(t, ctx, cs, spec, true)
@@ -1054,7 +1054,7 @@ func TestAdoptionWithoutRecordIsListedAndRetried(t *testing.T) {
 	}
 
 	m.retryAdopt()
-	if !m.pendingAdoption("n1") {
+	if _, ok := m.pendingAdoptions()["n1"]; !ok {
 		t.Fatal("the second failure stopped the retry")
 	}
 	got, ok = m.Get("n1")
@@ -1072,7 +1072,7 @@ func TestAdoptionWithoutRecordIsListedAndRetried(t *testing.T) {
 	if _, ok := m.instance("n1"); !ok {
 		t.Fatal("the recovered session was not adopted")
 	}
-	if m.pendingAdoption("n1") {
+	if _, ok := m.pendingAdoptions()["n1"]; ok {
 		t.Fatal("the adopted session stayed in the retry set")
 	}
 	got, ok = m.Get("n1")

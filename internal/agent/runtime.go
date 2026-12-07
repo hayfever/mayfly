@@ -24,7 +24,6 @@ import (
 	"github.com/hayfever/mayfly/internal/platformclient"
 	"github.com/hayfever/mayfly/internal/pluginhost"
 	"github.com/hayfever/mayfly/internal/sessioncfg"
-	"github.com/hayfever/mayfly/internal/version"
 )
 
 // Runtime is the in-container agent session.
@@ -1108,6 +1107,3 @@ func modelErrorCode(body string) string {
 	}
 	return payload.Code
 }
-
-// Version returns the runtime version string.
-func Version() string { return version.Version }

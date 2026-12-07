@@ -76,7 +76,7 @@ func TestLegacyTokenBecomesDefaultAdminToken(t *testing.T) {
 	if tokens[0].Secret != "legacy-secret" {
 		t.Fatalf("secret was not taken from the legacy token")
 	}
-	for _, scope := range ScopeNames() {
+	for _, scope := range apiScopes {
 		if !tokens[0].HasScope(scope) {
 			t.Fatalf("default token does not grant %s", scope)
 		}
@@ -459,7 +459,7 @@ func TestAPITokenScopeAndExpiry(t *testing.T) {
 		t.Fatal("future expiry reported as expired")
 	}
 	admin := APITokenConfig{Name: "root", Scopes: []string{ScopeAdmin}}
-	for _, scope := range append(ScopeNames(), "unknown:scope") {
+	for _, scope := range append(append([]string{}, apiScopes...), "unknown:scope") {
 		if !admin.HasScope(scope) {
 			t.Fatalf("admin token does not grant %q", scope)
 		}

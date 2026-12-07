@@ -200,8 +200,8 @@ func TestHostEnvExact(t *testing.T) {
 	if len(errs) != 0 {
 		t.Fatalf("errors: %v", errs)
 	}
-	if got := len(host.Tools()); got != 1 {
-		t.Fatalf("tools = %d, want echo", got)
+	if _, ok := host.Tool("plugin_envprobe_echo"); !ok {
+		t.Fatal("the echo tool was not published")
 	}
 
 	want := map[string]string{
@@ -255,8 +255,8 @@ func TestHostVerifyTools(t *testing.T) {
 		if len(errs) != 0 {
 			t.Fatalf("errors: %v", errs)
 		}
-		if tools := host.Tools(); len(tools) != 1 || tools[0].Name != "plugin_verify_echo" {
-			t.Fatalf("tools = %+v", tools)
+		if _, ok := host.Tool("plugin_verify_echo"); !ok {
+			t.Fatal("the declared echo tool was not published")
 		}
 		if hidden := host.Hidden()["verify"]; len(hidden) != 1 || hidden[0] != "secret" {
 			t.Fatalf("hidden = %v", hidden)
@@ -274,8 +274,8 @@ func TestHostVerifyTools(t *testing.T) {
 				t.Fatalf("error %q does not contain %q", errs[0], part)
 			}
 		}
-		if tools := host.Tools(); len(tools) != 0 {
-			t.Fatalf("tools = %+v", tools)
+		if _, ok := host.Tool("plugin_verify_echo"); ok {
+			t.Fatal("a tool was published from a plugin that failed to start")
 		}
 	})
 
