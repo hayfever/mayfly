@@ -142,7 +142,7 @@ Each `cosign` command must print the workflow identity and the tag. The OIDC iss
    candidate on a real workload. The gate exists because a public `1.0.0`
    freezes the surface: a bug an outsider finds first is far cheaper to fix
    under an RC than under a published major. Record each trial in the release
-   note. As of `v1.0.0-rc.6` the gate is unmet: every commit, issue, and pull
+   note. As of `v1.0.0-rc.7` the gate is unmet: every commit, issue, and pull
    request comes from the maintainer or Dependabot, so the release stays a
    candidate until an external run is recorded.
 1. An RC and the final release use different commits.

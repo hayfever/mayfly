@@ -4,6 +4,8 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ## [Unreleased]
 
+## [1.0.0-rc.7] - 2026-12-07
+
 ### Added
 
 - The chart can render an opt-in control-plane NetworkPolicy. `networkPolicy.controlPlane.enabled` (default `false`) adds one Ingress-only policy for `mayflyd`: the API port admits session pods in `config.sessions.namespace`, the ingress controller, and `apiPeers`; the separate metrics port admits only `metricsPeers`. It renders no egress rules and does not change the per-session policy. The chart fails the render when the values would close traffic silently, and `test/chart/networkpolicy_test.go` asserts both the enabled and the default-off renders (#73).
@@ -340,6 +342,7 @@ Historical: these describe 0.1.0, and many no longer apply. See the README for c
 - Sidecar calls carry a short-lived token signed with the session's `gateway-key`, which is mounted only into sidecars. Service calls carry a token signed with the per-plugin key in `mayfly-gateway-<name>`.
 - The default NetworkPolicy requires a CNI that enforces it. The e2e suite verifies enforcement.
 
+[1.0.0-rc.7]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.7
 [1.0.0-rc.6]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.6
 [1.0.0-rc.5]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.4
