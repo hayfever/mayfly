@@ -192,6 +192,86 @@ missing from the sessions namespace. Check that the release namespace, the
 sessions namespace, and the plugins namespace in the values match the
 namespaces you created.
 
+### Control-plane NetworkPolicy (optional)
+
+By default the chart leaves the control plane open to your cluster network.
+Every request still presents a bearer token. To restrict which pods can reach
+`mayflyd`, set `networkPolicy.controlPlane.enabled=true`. The default is
+`false`, because a cluster without a policy-enforcing CNI would start to drop
+traffic after an upgrade.
+
+```yaml
+networkPolicy:
+  controlPlane:
+    enabled: true
+    ingressController:
+      enabled: true
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: ingress-nginx
+    # Operators and admin networks, one NetworkPolicyPeer each.
+    apiPeers:
+      - ipBlock:
+          cidr: 10.20.0.0/16
+    # Prometheus pods, when metrics live on their own port.
+    metricsPeers:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: monitoring
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: prometheus
+```
+
+The chart renders one `NetworkPolicy` named after the release, selecting the
+control-plane pod. It has `policyTypes: [Ingress]` and never restricts egress.
+
+The API port, `service.port`, admits three sets of peers:
+
+- Session pods in `config.sessions.namespace`, selected by
+  `app.kubernetes.io/name=mayfly-agent` and `mayfly.io/managed=true`.
+- The ingress controller in `networkPolicy.controlPlane.ingressController`.
+- Each `apiPeers` entry.
+
+The separate metrics port, `metrics.port`, admits each `metricsPeers` entry and
+nothing else. It renders only with `metrics.enabled` and `metrics.address`. When
+metrics stay on the main port, add the Prometheus pods to `apiPeers` instead.
+
+The session rule uses the same pod labels that `internal/k8s/spec.go` puts on
+each session pod. Session policy is unchanged: the chart renders no policy
+except this one, and the control plane keeps creating one policy per session.
+
+Kubelet readiness and liveness probes come from the node address, not from a
+pod. The policy does not block them.
+
+The chart fails the render instead of closing traffic silently:
+
+- `ingress.enabled=true` with `networkPolicy.controlPlane.enabled=true` needs
+  `networkPolicy.controlPlane.ingressController`, because the API would be
+  unreachable from outside otherwise.
+- An enabled ingress controller peer, and every `apiPeers` or `metricsPeers`
+  entry, needs a pod selector, a namespace selector, or an IP block, because an
+  empty peer admits every pod in the cluster.
+- `metricsPeers` needs `metrics.enabled` and `metrics.address`, because the
+  chart renders a metrics port only when it has a listener of its own.
+- A separate `metrics.address` with the control-plane policy needs
+  `metricsPeers`, because no other rule admits that port.
+
+The CNI must enforce NetworkPolicy. k3s with kube-router, Calico, Cilium, and
+Antrea do. Verify with the isolation test in [testing.md](testing.md#against-a-real-cluster),
+then check the rendered policy:
+
+```bash
+helm template mayfly deploy/helm/mayfly -n mayfly \
+  --set existingSecret=mayfly-secrets \
+  --set networkPolicy.controlPlane.enabled=true \
+  --set networkPolicy.controlPlane.ingressController.enabled=true \
+  --show-only templates/networkpolicy.yaml
+```
+
 ## Real cluster with Kustomize
 
 1. Build and push images:
@@ -354,5 +434,6 @@ Common causes:
 | Plugin tool missing | Plugin in the agent `plugins` list, manifest under `plugins/`, `mayflyd -check` output, image allowlist |
 | Plugin unavailable at session start | Init and sidecar logs, service Deployment and probes, gateway Secret in `plugins.namespace`, `mayflyd` reconcile errors |
 | Service plugin tool fails | Service pod logs, NetworkPolicy egress to `service.egress` and DNS, call token key in `mayfly-gateway-<name>` |
+| Ingress cannot reach the API after enabling `networkPolicy.controlPlane` | `networkPolicy.controlPlane.ingressController` selectors match the controller pods; the CNI enforces NetworkPolicy |
 | No artifact | Runtime logs; close grace; fallback bundle; store credentials |
 | Attach fails | `server.public_url` scheme and host; ticket expiry; ingress WebSocket support |

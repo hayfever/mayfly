@@ -56,6 +56,13 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- default (printf "%s-agent" (include "mayfly.fullname" .)) .Values.serviceAccount.agentName -}}
 {{- end -}}
 
+{{- /* The labels every session pod carries (internal/k8s/spec.go: labels()).
+A control-plane NetworkPolicy admits session pods to the API with these. */ -}}
+{{- define "mayfly.sessionPodLabels" -}}
+app.kubernetes.io/name: mayfly-agent
+mayfly.io/managed: "true"
+{{- end -}}
+
 {{- define "mayfly.secretName" -}}
 {{- default (printf "%s-secrets" (include "mayfly.fullname" .)) .Values.secret.name -}}
 {{- end -}}

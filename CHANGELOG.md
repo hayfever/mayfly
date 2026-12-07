@@ -4,6 +4,14 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ## [Unreleased]
 
+### Added
+
+- The chart can render an opt-in control-plane NetworkPolicy. `networkPolicy.controlPlane.enabled` (default `false`) adds one Ingress-only policy for `mayflyd`: the API port admits session pods in `config.sessions.namespace`, the ingress controller, and `apiPeers`; the separate metrics port admits only `metricsPeers`. It renders no egress rules and does not change the per-session policy. The chart fails the render when the values would close traffic silently, and `test/chart/networkpolicy_test.go` asserts both the enabled and the default-off renders (#73).
+
+### Changed
+
+- The 1.0 cleanup removes unexported helper leftovers that had no production caller: `emitter.EmitStep`, `agent.Version`, `runner.WaitDone`, `mcp.NewHTTP`, `config.ScopeNames`, `skills.LoadDirs`, and `Manager.pendingAdoption`. `pluginhost.Host.Tools` is gone because `Tool` covers the read. `k8s.NewForClient` stays exported and is now the one constructor `NewClient` uses (#102).
+
 ## [1.0.0-rc.6] - 2026-12-05
 
 ### Added

@@ -1,0 +1,88 @@
+{{- if .Values.networkPolicy.controlPlane.enabled }}
+{{- $cp := .Values.networkPolicy.controlPlane }}
+{{- $apiPort := .Values.service.port }}
+{{- $metricsPort := .Values.metrics.port }}
+{{- $metricsPeers := $cp.metricsPeers }}
+{{- if $metricsPeers }}
+{{- if or (not .Values.metrics.enabled) (not .Values.metrics.address) }}
+{{- fail "networkPolicy.controlPlane.metricsPeers needs a metrics listener of its own: set metrics.enabled=true and metrics.address, or remove metricsPeers" }}
+{{- end }}
+{{- else if and .Values.metrics.enabled .Values.metrics.address }}
+{{- fail "networkPolicy.controlPlane.enabled with a separate metrics.address needs networkPolicy.controlPlane.metricsPeers: name the Prometheus pods that may scrape it" }}
+{{- end }}
+{{- if $cp.ingressController.enabled }}
+{{- if not (or $cp.ingressController.namespaceSelector $cp.ingressController.podSelector) }}
+{{- fail "networkPolicy.controlPlane.ingressController needs a namespaceSelector or a podSelector: an empty peer admits every pod in the cluster" }}
+{{- end }}
+{{- else if .Values.ingress.enabled }}
+{{- fail "networkPolicy.controlPlane.enabled with ingress.enabled needs networkPolicy.controlPlane.ingressController: name the ingress controller pods that may reach the API, or external traffic is denied" }}
+{{- end }}
+{{- range $i, $peer := $cp.apiPeers }}
+{{- if not (or $peer.podSelector $peer.namespaceSelector $peer.ipBlock) }}
+{{- fail (printf "networkPolicy.controlPlane.apiPeers[%d] is empty: a peer with no selector admits every pod in the cluster" $i) }}
+{{- end }}
+{{- end }}
+{{- range $i, $peer := $metricsPeers }}
+{{- if not (or $peer.podSelector $peer.namespaceSelector $peer.ipBlock) }}
+{{- fail (printf "networkPolicy.controlPlane.metricsPeers[%d] is empty: a peer with no selector admits every pod in the cluster" $i) }}
+{{- end }}
+{{- end }}
+{{- $sessionsNamespace := default .Release.Namespace .Values.config.sessions.namespace }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "mayfly.fullname" . }}
+  labels:
+    {{- include "mayfly.labels" . | nindent 4 }}
+    app.kubernetes.io/component: control-plane
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "mayfly.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: control-plane
+  policyTypes:
+    - Ingress
+  ingress:
+    # The API port admits only session pods, the ingress controller, and the
+    # operator-supplied peers. Kubelet probes come from the node, not from a
+    # pod, so these rules do not affect readiness or liveness.
+    {{- if $cp.ingressController.enabled }}
+    {{- $ingressPeer := dict }}
+    {{- with $cp.ingressController.namespaceSelector }}
+    {{- $_ := set $ingressPeer "namespaceSelector" . }}
+    {{- end }}
+    {{- with $cp.ingressController.podSelector }}
+    {{- $_ := set $ingressPeer "podSelector" . }}
+    {{- end }}
+    - from:
+        {{- toYaml (list $ingressPeer) | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $apiPort }}
+    {{- end }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $sessionsNamespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- include "mayfly.sessionPodLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ $apiPort }}
+    {{- with $cp.apiPeers }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $apiPort }}
+    {{- end }}
+    {{- if $metricsPeers }}
+    # The separate metrics port admits only the named scrape peers.
+    - from:
+        {{- toYaml $metricsPeers | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $metricsPort }}
+    {{- end }}
+{{- end }}

@@ -145,6 +145,10 @@ For Bedrock on EKS, annotate `litellm.serviceAccount.annotations` with your IRSA
 | `metrics.prometheusAnnotations` | false | Add scrape annotations to the control-plane pod |
 | `metrics.serviceMonitor.enabled` | false | Create a Prometheus Operator `ServiceMonitor`; needs a bearer token Secret or an unauthenticated separate address |
 | `ingress.enabled` | false | Create an Ingress |
+| `networkPolicy.controlPlane.enabled` | false | Render one Ingress-only NetworkPolicy for `mayflyd`: API port from session pods, the ingress controller, and `apiPeers`; separate metrics port from `metricsPeers`. Needs a policy-enforcing CNI |
+| `networkPolicy.controlPlane.ingressController` | disabled | Namespace and pod selectors of the ingress controller. Required when `ingress.enabled` is true |
+| `networkPolicy.controlPlane.apiPeers` | empty | Extra NetworkPolicyPeer entries admitted to the API port, such as operator networks |
+| `networkPolicy.controlPlane.metricsPeers` | empty | NetworkPolicyPeer entries admitted to the separate metrics port, such as Prometheus pods |
 | `controlPlane.resources` | small | Control-plane resources |
 | `litellm.enabled` | false | Deploy LiteLLM |
 | `litellm.image.tag` | `v1.110.0` | LiteLLM release tag. The chart rejects a rolling tag such as `main-stable` |

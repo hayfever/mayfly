@@ -58,6 +58,34 @@ metrics:
       name: ""
       key: ""
 
+# A control-plane NetworkPolicy. Off by default: a cluster without a
+# policy-enforcing CNI would otherwise lose traffic it allows today. The policy
+# admits only the API port and, when metrics.address is set, the separate
+# metrics port. It never touches session or plugin policies.
+networkPolicy:
+  controlPlane:
+    enabled: false
+    # The ingress controller that reaches the API. The chart refuses
+    # ingress.enabled without this peer, because the policy would deny
+    # external traffic. An empty selector admits every pod, so set at least
+    # one of them.
+    ingressController:
+      enabled: false
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: ingress-nginx
+    # Extra peers for the API port: operators, admin networks, or another
+    # platform component. Each entry is one NetworkPolicyPeer: a podSelector,
+    # a namespaceSelector, an ipBlock, or a combination.
+    apiPeers: []
+    # Peers for the separate metrics port, for example the Prometheus pods.
+    # Needs metrics.enabled and metrics.address, because the chart renders the
+    # metrics port only with a listener of its own.
+    metricsPeers: []
+
 ingress:
   enabled: false
   className: ""

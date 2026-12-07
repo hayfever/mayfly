@@ -161,11 +161,17 @@ Bearer tokens cross the internal listener without TLS by default.
 | Workspace and artifacts | Session egress is limited to the control plane, DNS, and `runtime.egress` (`internal/k8s/spec.go`). | Artifact upload crosses the internal listener. A network attacker can read artifact bytes and tool traffic in flight. |
 | Service plugin calls | The service NetworkPolicy admits only control-plane pods on the plugin port. | A captured call token is bound to one plugin, tool, argument hash, and expiry. It cannot call another tool or another plugin. |
 
-- Neither the base manifests nor the chart define a NetworkPolicy for
-  `mayflyd`. No cluster policy restricts the Service, so any pod that the
-  cluster network allows can reach the API and must present a token. Add a
-  policy that admits only session pods, the ingress controller, and your
-  operators.
+- No cluster policy restricts the control-plane Service by default. Any pod
+  that the cluster network allows can reach the API and must present a token.
+  The chart can render a control-plane NetworkPolicy:
+  `networkPolicy.controlPlane.enabled=true` renders one policy for `mayflyd`
+  that admits the API port from session pods in `config.sessions.namespace`,
+  the configured ingress controller, and any `apiPeers` entries, and admits the
+  separate metrics port only from `metricsPeers`. The value is off by default,
+  because a cluster without a policy-enforcing CNI would drop traffic after an
+  upgrade. The kustomize base has no such policy; add one that admits only
+  session pods, the ingress controller, and your operators. See
+  [deployment.md](deployment.md#control-plane-networkpolicy-optional).
 - Session pods have default-deny ingress and restricted egress, but the CNI
   must enforce the policy. Verify it with the end-to-end isolation test
   ([testing.md](testing.md#against-a-real-cluster)).
@@ -189,6 +195,14 @@ The NetworkPolicy sets:
 - Egress to the control plane namespace and pod labels, only on the control plane port.
 - Egress to cluster DNS on UDP/TCP 53.
 - Extra CIDRs only when configured under `runtime.egress`.
+
+The control-plane policy is separate. When
+`networkPolicy.controlPlane.enabled=true`, the chart renders one Ingress-only
+policy for `mayflyd`. It admits the API port from session pods, the ingress
+controller, and `apiPeers`, and it admits the separate metrics port only from
+`metricsPeers`. It has no egress rules, and it does not change session policy:
+the control plane keeps creating one NetworkPolicy per session, and the chart
+creates none.
 
 The policy is only as good as the CNI that enforces it. The end-to-end suite (`TestNetworkIsolation`, [testing.md](testing.md)) runs on k3d, where k3s's kube-router controller enforces it, and checks each allowed and blocked path; run it against your cluster to confirm enforcement.
 
