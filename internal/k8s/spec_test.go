@@ -915,3 +915,121 @@ func TestSidecarsDoNotShareKeyOrSocket(t *testing.T) {
 		}
 	}
 }
+
+// TestPodSidecarTmpAndShmLimits covers the sizes of one sidecar's private
+// /tmp and of the optional /dev/shm. An unset tmpLimit keeps the rendered
+// 64Mi, and an unset shmLimit mounts no /dev/shm.
+func TestPodSidecarTmpAndShmLimits(t *testing.T) {
+	cases := []struct {
+		name    string
+		tmp     string
+		shm     string
+		wantTmp string
+		wantShm string
+	}{
+		{name: "defaults", wantTmp: plugin.DefaultTmpLimit},
+		{name: "custom tmp", tmp: "256Mi", wantTmp: "256Mi"},
+		{name: "custom shm", shm: "1Gi", wantTmp: plugin.DefaultTmpLimit, wantShm: "1Gi"},
+		{name: "both", tmp: "128Mi", shm: "512Mi", wantTmp: "128Mi", wantShm: "512Mi"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := sidecarSpec()
+			p := sidecarPlugin("notify", "example.com/notify:1")
+			p.Sidecar.TmpLimit, p.Sidecar.ShmLimit = tc.tmp, tc.shm
+			spec.Plugins = []sessioncfg.Plugin{p}
+			withSidecarKeys(spec)
+			if err := spec.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			pod := spec.Pod()
+
+			volumes := map[string]corev1.Volume{}
+			for _, v := range pod.Spec.Volumes {
+				volumes[v.Name] = v
+			}
+			tmp := volumes[sidecarTmpVolumeName("notify")].EmptyDir
+			if tmp == nil || tmp.Medium != corev1.StorageMediumMemory ||
+				tmp.SizeLimit == nil || tmp.SizeLimit.String() != tc.wantTmp {
+				t.Fatalf("tmp volume = %+v, want %s", tmp, tc.wantTmp)
+			}
+
+			var sidecar corev1.Container
+			for _, c := range pod.Spec.InitContainers {
+				if c.Name == plugin.ContainerName("notify") {
+					sidecar = c
+				}
+			}
+			if sidecar.Name == "" {
+				t.Fatalf("sidecar container is missing: %+v", pod.Spec.InitContainers)
+			}
+			mounts := map[string]corev1.VolumeMount{}
+			for _, m := range sidecar.VolumeMounts {
+				mounts[m.Name] = m
+			}
+
+			shm := volumes[sidecarShmVolumeName("notify")].EmptyDir
+			if tc.wantShm == "" {
+				if shm != nil {
+					t.Fatalf("an unset shmLimit rendered %+v", shm)
+				}
+				if _, ok := mounts[sidecarShmVolumeName("notify")]; ok {
+					t.Fatal("an unset shmLimit mounted /dev/shm")
+				}
+				return
+			}
+			if shm == nil || shm.Medium != corev1.StorageMediumMemory ||
+				shm.SizeLimit == nil || shm.SizeLimit.String() != tc.wantShm {
+				t.Fatalf("shm volume = %+v, want %s", shm, tc.wantShm)
+			}
+			if mount, ok := mounts[sidecarShmVolumeName("notify")]; !ok || mount.MountPath != "/dev/shm" {
+				t.Fatalf("sidecar /dev/shm mount = %+v", mount)
+			}
+			// Only the sidecar gets /dev/shm: the agent and the copy
+			// containers keep the image's own directory.
+			for _, container := range append([]corev1.Container{}, pod.Spec.Containers...) {
+				for _, m := range container.VolumeMounts {
+					if m.Name == sidecarShmVolumeName("notify") {
+						t.Fatalf("%s mounts the sidecar's /dev/shm", container.Name)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestValidateSidecarLimits checks the rendering invariants of tmpLimit and
+// shmLimit: a zero or negative size, or a quantity Kubernetes cannot parse,
+// fails the spec with the field named.
+func TestValidateSidecarLimits(t *testing.T) {
+	cases := []struct {
+		name string
+		tmp  string
+		shm  string
+		want string
+	}{
+		{name: "invalid tmp", tmp: "lots", want: "tmp_limit"},
+		{name: "zero tmp", tmp: "0", want: "tmp_limit"},
+		{name: "negative tmp", tmp: "-1Gi", want: "tmp_limit"},
+		{name: "invalid shm", shm: "huge", want: "shm_limit"},
+		{name: "zero shm", shm: "0Mi", want: "shm_limit"},
+		{name: "negative shm", shm: "-512Mi", want: "shm_limit"},
+		{name: "whitespace-only tmp", tmp: "   ", want: "tmp_limit"},
+		{name: "padded tmp", tmp: " 128Mi ", want: "tmp_limit"},
+		{name: "whitespace-only shm", shm: "   ", want: "shm_limit"},
+		{name: "padded shm", shm: " 1Gi ", want: "shm_limit"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := sidecarSpec()
+			p := sidecarPlugin("notify", "example.com/notify:1")
+			p.Sidecar.TmpLimit, p.Sidecar.ShmLimit = tc.tmp, tc.shm
+			spec.Plugins = []sessioncfg.Plugin{p}
+			withSidecarKeys(spec)
+			err := spec.Validate()
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want field %q", err, tc.want)
+			}
+		})
+	}
+}

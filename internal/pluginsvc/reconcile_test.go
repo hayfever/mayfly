@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -833,4 +834,95 @@ func socketClient(socket string) *http.Client {
 			},
 		},
 	}
+}
+
+// TestServiceTmpAndShmLimits covers the service container's /tmp size and the
+// optional memory-backed /dev/shm, and checks that either change rolls the
+// Deployment.
+func TestServiceTmpAndShmLimits(t *testing.T) {
+	manifests := []plugin.Manifest{serviceManifest("tickets")}
+	reconciler, cs := newReconciler(t, &manifests, true)
+	ctx := context.Background()
+	if err := reconciler.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deployment, err := cs.AppsV1().Deployments("plugins").Get(ctx, plugin.ObjectName("tickets"), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if limit := tmpVolumeLimit(t, deployment); limit != plugin.DefaultTmpLimit {
+		t.Fatalf("default /tmp size = %q, want %q", limit, plugin.DefaultTmpLimit)
+	}
+	if _, ok := volumeByName(deployment, "shm"); ok {
+		t.Fatal("an unset shmLimit renders a /dev/shm volume")
+	}
+	first := deployment.Annotations[k8s.AnnotationSpecHash]
+
+	biggerTmp := serviceManifest("tickets")
+	biggerTmp.Service.TmpLimit = "256Mi"
+	manifests = []plugin.Manifest{biggerTmp}
+	if err := reconciler.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deployment, err = cs.AppsV1().Deployments("plugins").Get(ctx, plugin.ObjectName("tickets"), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if limit := tmpVolumeLimit(t, deployment); limit != "256Mi" {
+		t.Fatalf("/tmp size = %q", limit)
+	}
+	if got := deployment.Annotations[k8s.AnnotationSpecHash]; got == first {
+		t.Fatal("a tmpLimit change did not change the spec hash")
+	}
+	second := deployment.Annotations[k8s.AnnotationSpecHash]
+
+	withShm := serviceManifest("tickets")
+	withShm.Service.TmpLimit = "256Mi"
+	withShm.Service.ShmLimit = "1Gi"
+	manifests = []plugin.Manifest{withShm}
+	if err := reconciler.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deployment, err = cs.AppsV1().Deployments("plugins").Get(ctx, plugin.ObjectName("tickets"), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shm, ok := volumeByName(deployment, "shm")
+	if !ok || shm.EmptyDir == nil || shm.EmptyDir.Medium != corev1.StorageMediumMemory ||
+		shm.EmptyDir.SizeLimit == nil || shm.EmptyDir.SizeLimit.String() != "1Gi" {
+		t.Fatalf("shm volume = %+v", shm)
+	}
+	mounts := map[string]string{}
+	for _, m := range deployment.Spec.Template.Spec.Containers[0].VolumeMounts {
+		mounts[m.Name] = m.MountPath
+	}
+	if mounts["shm"] != "/dev/shm" {
+		t.Fatalf("shm mount = %+v", mounts)
+	}
+	if got := deployment.Annotations[k8s.AnnotationSpecHash]; got == second {
+		t.Fatal("a shmLimit change did not change the spec hash")
+	}
+}
+
+// volumeByName returns one volume of a rendered Deployment.
+func volumeByName(deployment *appsv1.Deployment, name string) (corev1.Volume, bool) {
+	for _, volume := range deployment.Spec.Template.Spec.Volumes {
+		if volume.Name == name {
+			return volume, true
+		}
+	}
+	return corev1.Volume{}, false
+}
+
+// tmpVolumeLimit is the rendered size of the service container's /tmp.
+func tmpVolumeLimit(t *testing.T, deployment *appsv1.Deployment) string {
+	t.Helper()
+	volume, ok := volumeByName(deployment, "tmp")
+	if !ok || volume.EmptyDir == nil || volume.EmptyDir.SizeLimit == nil {
+		t.Fatalf("tmp volume = %+v", volume)
+	}
+	if volume.EmptyDir.Medium != corev1.StorageMediumMemory {
+		t.Fatalf("tmp medium = %q", volume.EmptyDir.Medium)
+	}
+	return volume.EmptyDir.SizeLimit.String()
 }

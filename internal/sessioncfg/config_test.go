@@ -184,6 +184,33 @@ func servicePlugin() Plugin {
 	}
 }
 
+func TestPluginSidecarLimits(t *testing.T) {
+	cfg := validConfig()
+	plugin := sidecarPlugin()
+	plugin.Sidecar.TmpLimit = "256Mi"
+	plugin.Sidecar.ShmLimit = "1Gi"
+	cfg.Plugins = []Plugin{plugin}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"tmp_limit":"256Mi"`, `"shm_limit":"1Gi"`} {
+		if !strings.Contains(string(raw), key) {
+			t.Fatalf("document %s is missing %s", raw, key)
+		}
+	}
+	var back Config
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Plugins[0].Sidecar.TmpLimit != "256Mi" || back.Plugins[0].Sidecar.ShmLimit != "1Gi" {
+		t.Fatalf("limits round trip = %+v", back.Plugins[0].Sidecar)
+	}
+}
+
 func TestPluginPlacementsRoundTrip(t *testing.T) {
 	for _, plugin := range []Plugin{inlinePlugin(), sidecarPlugin(), servicePlugin()} {
 		t.Run(plugin.Placement, func(t *testing.T) {

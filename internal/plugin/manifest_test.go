@@ -266,6 +266,60 @@ func TestValidateRules(t *testing.T) {
 			want: "sidecar.resources.requests.cpu",
 		},
 		{
+			name:   "rule 11 tmpLimit invalid",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.TmpLimit = "lots" },
+			want:   "sidecar.tmpLimit",
+		},
+		{
+			name:   "rule 11 tmpLimit zero",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.TmpLimit = "0" },
+			want:   "sidecar.tmpLimit",
+		},
+		{
+			name:   "rule 11 tmpLimit negative",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.TmpLimit = "-1Gi" },
+			want:   "sidecar.tmpLimit",
+		},
+		{
+			name:   "rule 11 shmLimit invalid",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.ShmLimit = "big" },
+			want:   "sidecar.shmLimit",
+		},
+		{
+			name:   "rule 11 shmLimit zero",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.ShmLimit = "0Mi" },
+			want:   "sidecar.shmLimit",
+		},
+		{
+			name:   "rule 11 tmpLimit whitespace only",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.TmpLimit = "   " },
+			want:   "sidecar.tmpLimit",
+		},
+		{
+			name:   "rule 11 tmpLimit padded",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.TmpLimit = " 128Mi " },
+			want:   "sidecar.tmpLimit",
+		},
+		{
+			name:   "rule 11 shmLimit whitespace only",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.ShmLimit = "   " },
+			want:   "sidecar.shmLimit",
+		},
+		{
+			name:   "rule 11 shmLimit padded",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.ShmLimit = " 1Gi " },
+			want:   "sidecar.shmLimit",
+		},
+		{
 			name:   "rule 12 replicas",
 			base:   serviceManifest,
 			mutate: func(m *Manifest) { m.Service.Replicas = new(int32(21)) },
@@ -310,6 +364,36 @@ func TestValidateRules(t *testing.T) {
 				m.Service.Egress = []Egress{{CIDR: "10.0.0.0/16", Ports: []int32{0}}}
 			},
 			want: "service.egress[0].ports[0]",
+		},
+		{
+			name:   "rule 12 tmpLimit invalid",
+			base:   serviceManifest,
+			mutate: func(m *Manifest) { m.Service.TmpLimit = "some" },
+			want:   "service.tmpLimit",
+		},
+		{
+			name:   "rule 12 tmpLimit zero",
+			base:   serviceManifest,
+			mutate: func(m *Manifest) { m.Service.TmpLimit = "0" },
+			want:   "service.tmpLimit",
+		},
+		{
+			name:   "rule 12 shmLimit negative",
+			base:   serviceManifest,
+			mutate: func(m *Manifest) { m.Service.ShmLimit = "-512Mi" },
+			want:   "service.shmLimit",
+		},
+		{
+			name:   "rule 12 tmpLimit whitespace only",
+			base:   serviceManifest,
+			mutate: func(m *Manifest) { m.Service.TmpLimit = "   " },
+			want:   "service.tmpLimit",
+		},
+		{
+			name:   "rule 12 shmLimit padded",
+			base:   serviceManifest,
+			mutate: func(m *Manifest) { m.Service.ShmLimit = " 1Gi " },
+			want:   "service.shmLimit",
 		},
 	}
 	for _, tc := range cases {
@@ -390,6 +474,8 @@ func TestPlacementBlocks(t *testing.T) {
 		{"transport", func(m *Manifest) { m.Service.Transport = "http" }, "service.transport"},
 		{"port", func(m *Manifest) { m.Service.Port = 8080 }, "service.port"},
 		{"path", func(m *Manifest) { m.Service.Path = "/mcp" }, "service.path"},
+		{"tmpLimit", func(m *Manifest) { m.Service.TmpLimit = "64Mi" }, "service.tmpLimit"},
+		{"shmLimit", func(m *Manifest) { m.Service.ShmLimit = "64Mi" }, "service.shmLimit"},
 	}
 	for _, tc := range remote {
 		t.Run("mcpServer rejects "+tc.name, func(t *testing.T) {
@@ -482,6 +568,22 @@ func TestDefaults(t *testing.T) {
 	if sidecar.Sidecar.Workspace != "none" {
 		t.Fatalf("workspace = %q", sidecar.Sidecar.Workspace)
 	}
+	if sidecar.Sidecar.TmpLimit != DefaultTmpLimit {
+		t.Fatalf("sidecar tmpLimit = %q", sidecar.Sidecar.TmpLimit)
+	}
+	if sidecar.Sidecar.ShmLimit != "" {
+		t.Fatalf("sidecar shmLimit = %q, want no /dev/shm mount", sidecar.Sidecar.ShmLimit)
+	}
+
+	limited := sidecarManifest()
+	limited.Sidecar.TmpLimit = "256Mi"
+	limited.Sidecar.ShmLimit = "1Gi"
+	if err := limited.Validate(ValidateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if limited.Sidecar.TmpLimit != "256Mi" || limited.Sidecar.ShmLimit != "1Gi" {
+		t.Fatalf("explicit limits = %+v", limited.Sidecar)
+	}
 
 	bareSidecar := inlineManifest()
 	bareSidecar.Placement = Sidecar
@@ -505,12 +607,26 @@ func TestDefaults(t *testing.T) {
 	if bareService.Service == nil || bareService.Service.Port != 8080 {
 		t.Fatalf("service block = %+v", bareService.Service)
 	}
+	if bareService.Service.TmpLimit != DefaultTmpLimit || bareService.Service.ShmLimit != "" {
+		t.Fatalf("service limits = %+v", bareService.Service)
+	}
 
-	want := ServiceSpec{Replicas: new(int32(1)), Concurrency: 8, Transport: "stdio", Port: 8080, Path: "/mcp"}
+	want := ServiceSpec{Replicas: new(int32(1)), Concurrency: 8, Transport: "stdio", Port: 8080, Path: "/mcp", TmpLimit: DefaultTmpLimit}
 	got := *service.Service
 	if *got.Replicas != *want.Replicas || got.Concurrency != want.Concurrency ||
-		got.Transport != want.Transport || got.Port != want.Port || got.Path != want.Path {
+		got.Transport != want.Transport || got.Port != want.Port || got.Path != want.Path ||
+		got.TmpLimit != want.TmpLimit || got.ShmLimit != want.ShmLimit {
 		t.Fatalf("service = %+v", got)
+	}
+
+	custom := serviceManifest()
+	custom.Service.TmpLimit = "512Mi"
+	custom.Service.ShmLimit = "2Gi"
+	if err := custom.Validate(ValidateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if custom.Service.TmpLimit != "512Mi" || custom.Service.ShmLimit != "2Gi" {
+		t.Fatalf("explicit service limits = %+v", custom.Service)
 	}
 }
 
@@ -546,6 +662,24 @@ func TestSpecHash(t *testing.T) {
 	changed.Command = "bin/other"
 	if got := changed.SpecHash(); got == first {
 		t.Fatal("spec change did not change the hash")
+	}
+	// The /tmp and /dev/shm sizes render a workload, so either must change
+	// the hash and roll the Deployment that was rendered from it.
+	withTmp := serviceManifest()
+	withTmp.Service.TmpLimit = "256Mi"
+	withShm := serviceManifest()
+	withShm.Service.ShmLimit = "1Gi"
+	withBoth := serviceManifest()
+	withBoth.Service.TmpLimit = "256Mi"
+	withBoth.Service.ShmLimit = "1Gi"
+	for name, hash := range map[string]string{
+		"tmpLimit": withTmp.SpecHash(),
+		"shmLimit": withShm.SpecHash(),
+		"both":     withBoth.SpecHash(),
+	} {
+		if hash == first {
+			t.Fatalf("%s did not change the hash", name)
+		}
 	}
 }
 

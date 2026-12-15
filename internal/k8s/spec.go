@@ -231,6 +231,34 @@ func validateSidecarPlugin(p sessioncfg.Plugin) error {
 				return fmt.Errorf("invalid resource quantity %q: %w", q, err)
 			}
 		}
+		for _, limit := range []struct {
+			field string
+			raw   string
+		}{
+			{"tmp_limit", p.Sidecar.TmpLimit},
+			{"shm_limit", p.Sidecar.ShmLimit},
+		} {
+			if err := checkLimitQuantity(limit.raw); err != nil {
+				return fmt.Errorf("%s: %w", limit.field, err)
+			}
+		}
+	}
+	return nil
+}
+
+// checkLimitQuantity accepts an unset limit or one Kubernetes can size as a
+// volume. A zero or negative limit is an error: an emptyDir of that size is
+// either meaningless or a mount that admits no write.
+func checkLimitQuantity(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	quantity, err := resource.ParseQuantity(raw)
+	if err != nil {
+		return err
+	}
+	if quantity.Sign() <= 0 {
+		return fmt.Errorf("must be a positive quantity, not %q", raw)
 	}
 	return nil
 }
@@ -535,6 +563,9 @@ func (s *SessionSpec) sidecarContainer(p sessioncfg.Plugin) corev1.Container {
 		{Name: gatewayKeyVolumeName(p.Name), MountPath: GatewayKeyDir, ReadOnly: true},
 		{Name: sidecarTmpVolumeName(p.Name), MountPath: "/tmp"},
 	}
+	if sidecarShmLimit(p) != "" {
+		mounts = append(mounts, corev1.VolumeMount{Name: sidecarShmVolumeName(p.Name), MountPath: "/dev/shm"})
+	}
 	workspace := ""
 	if p.Sidecar != nil {
 		workspace = p.Sidecar.Workspace
@@ -632,6 +663,29 @@ func (s *SessionSpec) sidecarSecurityContext(p sessioncfg.Plugin) *corev1.Securi
 // gets its own, so one plugin cannot read another's temporary files.
 func sidecarTmpVolumeName(name string) string {
 	return dnsName("plugin-tmp-", name)
+}
+
+// sidecarShmVolumeName is one sidecar's private /dev/shm. It exists only when
+// the manifest sets shmLimit.
+func sidecarShmVolumeName(name string) string {
+	return dnsName("plugin-shm-", name)
+}
+
+// sidecarTmpLimit is the size of one sidecar's /tmp, or the manifest default.
+func sidecarTmpLimit(p sessioncfg.Plugin) string {
+	if p.Sidecar != nil && p.Sidecar.TmpLimit != "" {
+		return p.Sidecar.TmpLimit
+	}
+	return plugin.DefaultTmpLimit
+}
+
+// sidecarShmLimit is the size of one sidecar's /dev/shm, or empty when the
+// manifest mounts none.
+func sidecarShmLimit(p sessioncfg.Plugin) string {
+	if p.Sidecar != nil {
+		return p.Sidecar.ShmLimit
+	}
+	return ""
 }
 
 // sortedKeys returns a map's keys in order, so a rendered pod is stable.
@@ -783,11 +837,22 @@ func (s *SessionSpec) volumes() []corev1.Volume {
 				VolumeSource: corev1.VolumeSource{
 					EmptyDir: &corev1.EmptyDirVolumeSource{
 						Medium:    corev1.StorageMediumMemory,
-						SizeLimit: quantityPtr("64Mi"),
+						SizeLimit: quantityPtr(sidecarTmpLimit(p)),
 					},
 				},
 			},
 		)
+		if limit := sidecarShmLimit(p); limit != "" {
+			volumes = append(volumes, corev1.Volume{
+				Name: sidecarShmVolumeName(p.Name),
+				VolumeSource: corev1.VolumeSource{
+					EmptyDir: &corev1.EmptyDirVolumeSource{
+						Medium:    corev1.StorageMediumMemory,
+						SizeLimit: quantityPtr(limit),
+					},
+				},
+			})
+		}
 	}
 	return volumes
 }

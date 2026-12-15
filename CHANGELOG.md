@@ -7,6 +7,7 @@ All notable changes are recorded here. The project follows semantic versioning o
 ### Added
 
 - Sessions can be one-shot. `oneShot` on an agent, `one_shot` on a trigger, `one_shot` in a create request, a `generic` webhook payload, or a queue job closes the session once its first turn finishes instead of waiting for `sessions.idle_timeout` or the TTL. An explicit request value wins over the agent, and the default is `false`. `mayfly run --one-shot` sets it, and `GET /api/v1/sessions` reports it as `one_shot`. The flag is preserved in `session.json`, so a replacement pod resumes a journaled turn and then closes.
+- Sidecar and service plugins accept `tmpLimit` and `shmLimit`. `tmpLimit` sizes the container's memory-backed `/tmp` and defaults to `64Mi`, which keeps the rendered pod unchanged. `shmLimit` adds a memory-backed `/dev/shm` of that size, for a workload such as a headless browser; unset mounts none. A sidecar gets its own `plugin-shm-<name>` volume, so one plugin cannot reach another's shared memory. A zero, negative, or unparseable size fails validation, and either field changes the rendered spec hash so `Reconcile` rolls the Deployment.
 
 ## [1.0.0-rc.7] - 2026-12-07
 

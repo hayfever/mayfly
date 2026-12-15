@@ -1152,6 +1152,8 @@ func (m *Manager) resolvePlugin(manifest plugin.Manifest, local bool) (sessioncf
 			Limits:    manifest.Sidecar.Resources.Limits,
 			RunAsUser: *manifest.Sidecar.RunAsUser,
 			Workspace: manifest.Sidecar.Workspace,
+			TmpLimit:  manifest.Sidecar.TmpLimit,
+			ShmLimit:  manifest.Sidecar.ShmLimit,
 		}
 	case plugin.Service:
 		// A service plugin records only what the grant is rebuilt from.

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,6 +60,10 @@ const (
 	defaultTransport   = "stdio"
 	defaultWorkdir     = "plugin"
 	defaultWorkspace   = "none"
+	// DefaultTmpLimit bounds a sidecar or service plugin's /tmp when its
+	// manifest names no tmpLimit. It matches the constant the renderers used
+	// before the field existed.
+	DefaultTmpLimit = "64Mi"
 
 	maxRestarts    = 10
 	maxStderrBytes = 16 << 20
@@ -77,6 +82,9 @@ var (
 	secretKeyPattern = regexp.MustCompile(`^[-._a-zA-Z0-9]+$`)
 	// quantityPattern accepts the resource quantities the manifests use.
 	quantityPattern = regexp.MustCompile(`^[+-]?[0-9]+(\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei|e[+-]?[0-9]+)?$`)
+	// quantityNumberPattern is the numeric part of a quantity, which
+	// checkLimit parses to reject a zero or negative limit.
+	quantityNumberPattern = regexp.MustCompile(`^[+-]?[0-9]+(\.[0-9]+)?`)
 )
 
 // runtimeEnv lists the variables Mayfly sets for a plugin process.
@@ -170,6 +178,12 @@ type SidecarSpec struct {
 	Resources Resources `yaml:"resources"`
 	RunAsUser *int64    `yaml:"runAsUser"` // default 65532; never 0
 	Workspace string    `yaml:"workspace"` // none (default), read, write
+	// TmpLimit bounds the sidecar's private memory-backed /tmp, which holds
+	// an unpacked cache or a download. It defaults to DefaultTmpLimit.
+	TmpLimit string `yaml:"tmpLimit"`
+	// ShmLimit adds a memory-backed /dev/shm of this size to the sidecar,
+	// for a workload such as a headless browser. Empty mounts nothing.
+	ShmLimit string `yaml:"shmLimit"`
 }
 
 // Egress permits service traffic to one CIDR and port set.
@@ -188,6 +202,12 @@ type ServiceSpec struct {
 	Port        int32     `yaml:"port"`      // default 8080
 	Path        string    `yaml:"path"`      // default /mcp
 	MCPServer   string    `yaml:"mcpServer"`
+	// TmpLimit bounds the container's memory-backed /tmp. It defaults to
+	// DefaultTmpLimit.
+	TmpLimit string `yaml:"tmpLimit"`
+	// ShmLimit adds a memory-backed /dev/shm of this size to the container.
+	// Empty mounts nothing.
+	ShmLimit string `yaml:"shmLimit"`
 }
 
 // ValidateOptions carries the control plane's policy into validation.
@@ -354,6 +374,8 @@ func (m *Manifest) validateRemoteServer() error {
 		{"service.transport", service.Transport != ""},
 		{"service.port", service.Port != 0},
 		{"service.path", service.Path != ""},
+		{"service.tmpLimit", service.TmpLimit != ""},
+		{"service.shmLimit", service.ShmLimit != ""},
 	}
 	for _, check := range checks {
 		if check.set {
@@ -398,6 +420,9 @@ func (m *Manifest) applyDefaults() {
 		if m.Sidecar.Workspace == "" {
 			m.Sidecar.Workspace = defaultWorkspace
 		}
+		if m.Sidecar.TmpLimit == "" {
+			m.Sidecar.TmpLimit = DefaultTmpLimit
+		}
 	case Service:
 		if m.Service == nil {
 			m.Service = &ServiceSpec{}
@@ -416,6 +441,9 @@ func (m *Manifest) applyDefaults() {
 		}
 		if m.Service.Path == "" {
 			m.Service.Path = defaultPath
+		}
+		if m.Service.TmpLimit == "" {
+			m.Service.TmpLimit = DefaultTmpLimit
 		}
 	}
 	if m.Limits.InitTimeout == "" {
@@ -595,6 +623,17 @@ func (m *Manifest) validateSidecar() error {
 	if field, err := checkResources(m.Sidecar.Resources); err != nil {
 		return m.fail("sidecar.resources."+field, "%v", err)
 	}
+	for _, limit := range []struct {
+		field string
+		raw   string
+	}{
+		{"sidecar.tmpLimit", m.Sidecar.TmpLimit},
+		{"sidecar.shmLimit", m.Sidecar.ShmLimit},
+	} {
+		if err := checkLimit(limit.raw); err != nil {
+			return m.fail(limit.field, "%v", err)
+		}
+	}
 	return nil
 }
 
@@ -633,6 +672,17 @@ func (m *Manifest) validateService() error {
 	}
 	if field, err := checkResources(service.Resources); err != nil {
 		return m.fail("service.resources."+field, "%v", err)
+	}
+	for _, limit := range []struct {
+		field string
+		raw   string
+	}{
+		{"service.tmpLimit", service.TmpLimit},
+		{"service.shmLimit", service.ShmLimit},
+	} {
+		if err := checkLimit(limit.raw); err != nil {
+			return m.fail(limit.field, "%v", err)
+		}
 	}
 	return nil
 }
@@ -678,6 +728,27 @@ func checkResources(resources Resources) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// checkLimit accepts an unset limit, which either takes a default or mounts
+// nothing, or a positive quantity. A zero or negative limit would render a
+// volume Kubernetes cannot size, so it is a manifest error.
+func checkLimit(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	match := quantityNumberPattern.FindString(raw)
+	if match == "" || !quantityPattern.MatchString(raw) {
+		return fmt.Errorf("invalid quantity %q", raw)
+	}
+	value, err := strconv.ParseFloat(match, 64)
+	if err != nil {
+		return fmt.Errorf("invalid quantity %q", raw)
+	}
+	if value <= 0 {
+		return fmt.Errorf("must be a positive quantity, not %q", raw)
+	}
+	return nil
 }
 
 // isDNSSubdomain reports whether name is a lowercase RFC 1123 subdomain.
