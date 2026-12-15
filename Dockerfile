@@ -40,13 +40,12 @@ ENTRYPOINT ["/mcpstub"]
 # MCP servers can be installed or run in the session. The runtime filesystem is
 # read-only; HOME and caches point at the writable /tmp mount.
 #
-# The base digest is the current index for node:26-bookworm-slim and still
-# ships libpam 1.5.2-6+deb12u2 (CVE-2025-6020). The fixed 1.5.2-6+deb12u3 is in
-# bookworm-security, released after the base image, so upgrade every installed
-# package after the install. Without the upgrade the release scan fails on the
-# four libpam packages. Keep --no-install-recommends and drop the apt lists in
-# the same layer.
-FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS mayfly-agent
+# The base image can still ship older Debian packages than bookworm-security,
+# including util-linux and glibc fixes, so upgrade every installed package
+# after the install. Without the upgrade the release scan fails on those
+# packages. Keep --no-install-recommends and drop the apt lists in the same
+# layer.
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS mayfly-agent
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git curl jq ripgrep \
  && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -o Dpkg::Options::=--force-confold \
