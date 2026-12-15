@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+
 	"github.com/hayfever/mayfly/internal/agents"
 	"github.com/hayfever/mayfly/internal/artifact"
 	"github.com/hayfever/mayfly/internal/config"
@@ -599,6 +601,100 @@ func TestCreateResolvesPlugins(t *testing.T) {
 	}
 	if len(withMCP.Plugins) != 2 || withMCP.Plugins[0] != "notify" || withMCP.Plugins[1] != "tickets" {
 		t.Fatalf("plugins changed with mcp_servers = %v", withMCP.Plugins)
+	}
+}
+
+const sidecarLimitsManifest = `
+schemaVersion: 1
+name: notify
+placement: sidecar
+image: example/notify:1
+command: /plugin/notify
+sidecar:
+  tmpLimit: 256Mi
+  shmLimit: 1Gi
+tools:
+  - name: post
+    idempotent: false
+    timeout: 30s
+`
+
+const sidecarDefaultManifest = `
+schemaVersion: 1
+name: notify
+placement: sidecar
+image: example/notify:1
+command: /plugin/notify
+tools:
+  - name: post
+    idempotent: false
+    timeout: 30s
+`
+
+// TestCreateResolvesSidecarLimits checks the runtime copy carries the sidecar
+// container's /tmp and /dev/shm sizes, and the default /tmp size when the
+// manifest names none.
+func TestCreateResolvesSidecarLimits(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		tmp  string
+		shm  string
+	}{
+		{"explicit", sidecarLimitsManifest, "256Mi", "1Gi"},
+		{"default", sidecarDefaultManifest, plugin.DefaultTmpLimit, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			manifest := parseManifest(t, "/bundle/plugins/notify", tc.raw, true)
+			m := pluginManager(t, manifest)
+			runner := &fakeRunner{handle: runner.Handle{Backend: "kubernetes", SessionID: "s1"}}
+			m.runner = runner
+
+			session, err := m.Create(context.Background(), CreateOptions{Prompt: "hello", Agent: "tester"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			inst, ok := m.instance(session.ID)
+			if !ok {
+				t.Fatal("session is not registered")
+			}
+			plugins := inst.runtimeCfg.Plugins
+			if len(plugins) != 1 || plugins[0].Sidecar == nil {
+				t.Fatalf("runtime plugins = %+v", plugins)
+			}
+			sidecar := plugins[0].Sidecar
+			if sidecar.TmpLimit != tc.tmp || sidecar.ShmLimit != tc.shm {
+				t.Fatalf("sidecar limits = %q / %q, want %q / %q", sidecar.TmpLimit, sidecar.ShmLimit, tc.tmp, tc.shm)
+			}
+			// The limits reach the rendered pod, not only session.json.
+			starts := runner.specs()
+			if len(starts) != 1 {
+				t.Fatalf("starts = %d", len(starts))
+			}
+			spec, ok := starts[0].K8sSpec.(*k8s.SessionSpec)
+			if !ok {
+				t.Fatalf("spec = %#v", starts[0].K8sSpec)
+			}
+			volumes := map[string]corev1.Volume{}
+			for _, volume := range spec.Pod().Spec.Volumes {
+				volumes[volume.Name] = volume
+			}
+			tmp := volumes["plugin-tmp-notify"].EmptyDir
+			if tmp == nil || tmp.SizeLimit == nil || tmp.SizeLimit.String() != tc.tmp {
+				t.Fatalf("tmp volume = %+v", tmp)
+			}
+			shm := volumes["plugin-shm-notify"].EmptyDir
+			if tc.shm == "" {
+				if shm != nil {
+					t.Fatalf("an unset shmLimit mounted %+v", shm)
+				}
+				return
+			}
+			if shm == nil || shm.SizeLimit == nil || shm.SizeLimit.String() != tc.shm {
+				t.Fatalf("shm volume = %+v", shm)
+			}
+		})
 	}
 }
 

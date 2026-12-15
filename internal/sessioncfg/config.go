@@ -102,6 +102,11 @@ type PluginSidecar struct {
 	Limits    map[string]string `json:"limits,omitempty"`
 	RunAsUser int64             `json:"run_as_user"`
 	Workspace string            `json:"workspace"`
+	// TmpLimit is the size of the sidecar's private memory-backed /tmp.
+	TmpLimit string `json:"tmp_limit,omitempty"`
+	// ShmLimit is the size of the sidecar's memory-backed /dev/shm. Empty
+	// mounts no /dev/shm.
+	ShmLimit string `json:"shm_limit,omitempty"`
 }
 
 // PluginSecret names the environment variable a plugin reads and where the
