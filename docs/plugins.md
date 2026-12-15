@@ -410,6 +410,8 @@ sidecar:
   resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 64Mi}}
   runAsUser: 65532
   workspace: none
+  tmpLimit: 64Mi
+  shmLimit: ""
 service:
   replicas: 1
   concurrency: 8
@@ -419,6 +421,8 @@ service:
   port: 8080
   path: /mcp
   mcpServer: ""
+  tmpLimit: 64Mi
+  shmLimit: ""
 ```
 
 Only the block that matches `placement` may be set.
@@ -469,6 +473,8 @@ by Mayfly and cannot be declared. Unknown fields are rejected.
 | `sidecar.resources` | none | `requests` and `limits` for the sidecar container |
 | `sidecar.runAsUser` | `65532` | UID of the sidecar container. Non-root is enforced |
 | `sidecar.workspace` | `none` | `none`, `read`, or `write`: mount the session workspace into the sidecar |
+| `sidecar.tmpLimit` | `64Mi` | Size of the sidecar's private memory-backed `/tmp`, which holds its scratch files. Each sidecar gets its own |
+| `sidecar.shmLimit` | none | Size of a memory-backed `/dev/shm` for this sidecar. Unset mounts none. Set it for a workload that needs shared memory, such as a headless browser |
 
 ### `service`
 
@@ -477,6 +483,8 @@ by Mayfly and cannot be declared. Unknown fields are rejected.
 | `service.replicas` | `1` | Deployment replicas, `0` to `20`. `0` parks the plugin |
 | `service.concurrency` | `8` | Concurrent calls per replica, `1` to `256` |
 | `service.resources` | none | `requests` and `limits` for the plugin container |
+| `service.tmpLimit` | `64Mi` | Size of the container's memory-backed `/tmp`, for a read-only root filesystem |
+| `service.shmLimit` | none | Size of a memory-backed `/dev/shm`. Unset mounts none. Set it for a workload that needs shared memory, such as a headless browser |
 | `service.egress` | `[]` | CIDRs and ports the service may reach, besides DNS |
 | `service.transport` | `stdio` | `stdio`: the plugin is a stdio server and Mayfly's adapter serves it over HTTP. `http`: the plugin serves streamable HTTP MCP itself on `port` and `path`, and Mayfly sets `MAYFLY_GATEWAY_KEY` so it can verify call tokens |
 | `service.port`, `service.path` | `8080`, `/mcp` | Where an `http` plugin listens |

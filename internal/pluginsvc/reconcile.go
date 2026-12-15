@@ -36,8 +36,6 @@ const (
 	serviceUID = 65532
 	// portName is the name of the MCP port in the pod and the Service.
 	portName = "mcp"
-	// tmpLimit bounds the writable /tmp of the read-only root filesystem.
-	tmpLimit = "64Mi"
 	// toolsLimit bounds the volume the shim is copied into.
 	toolsLimit = "64Mi"
 	// keyReadTimeout bounds reading one gateway key when it is not cached.
@@ -458,11 +456,23 @@ func renderDeployment(manifest plugin.Manifest, cfg RenderConfig, key []byte) (*
 		VolumeSource: corev1.VolumeSource{
 			EmptyDir: &corev1.EmptyDirVolumeSource{
 				Medium:    corev1.StorageMediumMemory,
-				SizeLimit: quantityPtr(tmpLimit),
+				SizeLimit: quantityPtr(serviceTmpLimit(service)),
 			},
 		},
 	}}
 	mounts := []corev1.VolumeMount{{Name: "tmp", MountPath: "/tmp"}}
+	if service.ShmLimit != "" {
+		volumes = append(volumes, corev1.Volume{
+			Name: "shm",
+			VolumeSource: corev1.VolumeSource{
+				EmptyDir: &corev1.EmptyDirVolumeSource{
+					Medium:    corev1.StorageMediumMemory,
+					SizeLimit: quantityPtr(service.ShmLimit),
+				},
+			},
+		})
+		mounts = append(mounts, corev1.VolumeMount{Name: "shm", MountPath: "/dev/shm"})
+	}
 	var initContainers []corev1.Container
 
 	switch service.Transport {
@@ -745,6 +755,15 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// serviceTmpLimit is the size of a service container's /tmp, or the manifest
+// default when the manifest names none.
+func serviceTmpLimit(service *plugin.ServiceSpec) string {
+	if service != nil && service.TmpLimit != "" {
+		return service.TmpLimit
+	}
+	return plugin.DefaultTmpLimit
 }
 
 // quantities converts resource strings into a ResourceList.

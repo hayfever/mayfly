@@ -4,6 +4,10 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ## [Unreleased]
 
+### Added
+
+- Sidecar and service plugins accept `tmpLimit` and `shmLimit`. `tmpLimit` sizes the container's memory-backed `/tmp` and defaults to `64Mi`, which keeps the rendered pod unchanged. `shmLimit` adds a memory-backed `/dev/shm` of that size, for a workload such as a headless browser; unset mounts none. A sidecar gets its own `plugin-shm-<name>` volume, so one plugin cannot reach another's shared memory. A zero, negative, or unparseable size fails validation, and either field changes the rendered spec hash so `Reconcile` rolls the Deployment.
+
 ## [1.0.0-rc.7] - 2026-12-07
 
 ### Added

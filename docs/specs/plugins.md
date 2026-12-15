@@ -210,7 +210,7 @@ The plugin never sees the token; it sees only `_meta`.
 | Object | Name | Content |
 |---|---|---|
 | Secret | `mayfly-gateway-<name>` | `key`: 32 random bytes. Created once, not rotated by reconcile (open question 8). A Secret that is deleted and recreated changes the key hash the Deployment carries, so the pods roll |
-| Deployment | `mayfly-plugin-<name>` | Init container `mayfly-tools` (copies the shim); container `plugin` from `image`, command `/mayfly-tools/mayfly-plugin-shim serve --listen tcp::8080 --key-file /var/run/mayfly/gateway/key --max-concurrency <n> -- <command> <args>`; env from `env` plus `secretKeyRef` per secret; hardened security context with `fsGroup` set to the pod UID and Secret volume mode 0440, so the non-root container can read its key; `resources`; `replicas`; startup and readiness probes via `shim probe`; annotation `mayfly.io/gateway-key-hash` with the SHA-256 of the key |
+| Deployment | `mayfly-plugin-<name>` | Init container `mayfly-tools` (copies the shim); container `plugin` from `image`, command `/mayfly-tools/mayfly-plugin-shim serve --listen tcp::8080 --key-file /var/run/mayfly/gateway/key --max-concurrency <n> -- <command> <args>`; env from `env` plus `secretKeyRef` per secret; hardened security context with `fsGroup` set to the pod UID and Secret volume mode 0440, so the non-root container can read its key; memory-backed emptyDir at `/tmp` sized by `service.tmpLimit` (default 64Mi) and at `/dev/shm` named `shm` when `service.shmLimit` is set; `resources`; `replicas`; startup and readiness probes via `shim probe`; annotation `mayfly.io/gateway-key-hash` with the SHA-256 of the key |
 | Service | `mayfly-plugin-<name>` | ClusterIP, port 8080 |
 | NetworkPolicy | `mayfly-plugin-<name>` | Ingress only from pods matching `runtime.platform_labels` in `runtime.platform_namespace`, on 8080; egress to DNS (`runtime.dns_namespace`) and `service.egress` |
 
@@ -556,6 +556,8 @@ type SidecarSpec struct {
 	Resources Resources `yaml:"resources"`
 	RunAsUser *int64    `yaml:"runAsUser"` // default 65532; never 0
 	Workspace string    `yaml:"workspace"` // none (default), read, write
+	TmpLimit  string    `yaml:"tmpLimit"`  // default 64Mi
+	ShmLimit  string    `yaml:"shmLimit"`  // empty mounts no /dev/shm
 }
 
 type Egress struct {
@@ -572,6 +574,8 @@ type ServiceSpec struct {
 	Port        int32     `yaml:"port"`      // default 8080
 	Path        string    `yaml:"path"`      // default /mcp
 	MCPServer   string    `yaml:"mcpServer"`
+	TmpLimit    string    `yaml:"tmpLimit"` // default 64Mi
+	ShmLimit    string    `yaml:"shmLimit"` // empty mounts no /dev/shm
 }
 
 type ValidateOptions struct {
@@ -627,6 +631,10 @@ type PluginSidecar struct {
 	Limits    map[string]string `json:"limits,omitempty"`
 	RunAsUser int64             `json:"run_as_user"`
 	Workspace string            `json:"workspace"`
+	// TmpLimit and ShmLimit bound the sidecar's memory-backed /tmp and its
+	// optional /dev/shm. ShmLimit is empty when no /dev/shm is mounted.
+	TmpLimit string `json:"tmp_limit,omitempty"`
+	ShmLimit string `json:"shm_limit,omitempty"`
 }
 
 type PluginSecret struct {
@@ -844,7 +852,9 @@ env `Env`, `secretKeyRef` per secret, `MAYFLY_PLUGIN_NAME`,
 its own `plugin-sockets-<name>` read-write at
 `/run/mayfly/plugin-sockets/<name>/`, the session Secret with only
 `items: [gateway-key-<name>]` at `GatewayKeyDir`, the workspace per
-`Sidecar.Workspace`, and a private emptyDir at `/tmp`; the agent security
+`Sidecar.Workspace`, a private memory-backed emptyDir at `/tmp` sized by
+`Sidecar.TmpLimit`, and one `plugin-shm-<name>` memory-backed emptyDir at
+`/dev/shm` when `Sidecar.ShmLimit` is set; the agent security
 context with `runAsUser` from the manifest; manifest resources; a
 `startupProbe` running `shim probe`. The agent container mounts every
 `plugin-sockets-<name>` read-write at its directory and never mounts any
