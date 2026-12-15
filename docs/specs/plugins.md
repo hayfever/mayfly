@@ -54,7 +54,8 @@ server, so one image works in all three placements.
   code. Not designed here; listed under [Future options](#future-options).
 - Multi-architecture handling. Images must match the node architecture.
 - A plugin SDK or a Mayfly-specific wire format to plugins.
-- Hostname-based egress allowlists (NetworkPolicy is CIDR-based).
+- Hostname-based egress allowlists (NetworkPolicy is CIDR-based; `except`
+  narrows a CIDR but still names subnets).
 - Plugins in alternate harnesses (`harness: pi` and others). They keep using
   the broker's byte proxy for `mcp.servers` and get no plugins.
 - Per-agent tool subsets (see [Open questions](#open-questions)).
@@ -212,7 +213,7 @@ The plugin never sees the token; it sees only `_meta`.
 | Secret | `mayfly-gateway-<name>` | `key`: 32 random bytes. Created once, not rotated by reconcile (open question 8). A Secret that is deleted and recreated changes the key hash the Deployment carries, so the pods roll |
 | Deployment | `mayfly-plugin-<name>` | Init container `mayfly-tools` (copies the shim); container `plugin` from `image`, command `/mayfly-tools/mayfly-plugin-shim serve --listen tcp::8080 --key-file /var/run/mayfly/gateway/key --max-concurrency <n> -- <command> <args>`; env from `env` plus `secretKeyRef` per secret; hardened security context with `fsGroup` set to the pod UID and Secret volume mode 0440, so the non-root container can read its key; `resources`; `replicas`; startup and readiness probes via `shim probe`; annotation `mayfly.io/gateway-key-hash` with the SHA-256 of the key |
 | Service | `mayfly-plugin-<name>` | ClusterIP, port 8080 |
-| NetworkPolicy | `mayfly-plugin-<name>` | Ingress only from pods matching `runtime.platform_labels` in `runtime.platform_namespace`, on 8080; egress to DNS (`runtime.dns_namespace`) and `service.egress` |
+| NetworkPolicy | `mayfly-plugin-<name>` | Ingress only from pods matching `runtime.platform_labels` in `runtime.platform_namespace`, on 8080; egress to DNS (`runtime.dns_namespace`) and `service.egress`, rendered as `IPBlock` with `except` |
 
 With `service.transport: http`, the container runs `command` directly (no
 shim), listens on `service.port` and `service.path`, and gets the gateway key
@@ -559,8 +560,9 @@ type SidecarSpec struct {
 }
 
 type Egress struct {
-	CIDR  string  `yaml:"cidr"`
-	Ports []int32 `yaml:"ports"`
+	CIDR   string   `yaml:"cidr"`
+	Ports  []int32  `yaml:"ports"`
+	Except []string `yaml:"except"` // narrower subnets inside CIDR
 }
 
 type ServiceSpec struct {
@@ -978,7 +980,9 @@ At load (`plugin.Manifest.Validate`, called by `project.Load`):
     `write`; resource quantities parse.
 12. `service.replicas` 0..20 (0 parks the plugin), `concurrency` 1..256,
     `transport` `stdio` or `http`, `port` 1..65535, `path` starts with `/`,
-    `egress[].cidr` parses, ports 1..65535.
+    `egress[].cidr` parses, ports 1..65535, `egress[].except` entries parse
+    and each is a narrower CIDR of the same IP family inside `egress[].cidr`
+    (`internal/egress`, shared with `runtime.egress`).
 
 At startup (`session.loadAgents`, so `session.Validate` and `-check` run
 them too):

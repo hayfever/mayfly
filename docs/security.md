@@ -194,7 +194,8 @@ The NetworkPolicy sets:
 - `Ingress: []` — nothing can reach the pod.
 - Egress to the control plane namespace and pod labels, only on the control plane port.
 - Egress to cluster DNS on UDP/TCP 53.
-- Extra CIDRs only when configured under `runtime.egress`.
+- Extra CIDRs only when configured under `runtime.egress`. A rule may exclude
+  narrower subnets with `except`, which renders as an `IPBlock` exclusion.
 
 The control-plane policy is separate. When
 `networkPolicy.controlPlane.enabled=true`, the chart renders one Ingress-only

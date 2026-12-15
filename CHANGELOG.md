@@ -4,6 +4,10 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ## [Unreleased]
 
+### Added
+
+- Egress rules accept an optional `except` list. `runtime.egress[].except` and `service.egress[].except` remove narrower subnets from a rule's `cidr`, rendered as a NetworkPolicy `IPBlock`. This allows a broad CIDR such as `0.0.0.0/0` on port 443 while it excludes private, loopback, link-local, and cloud metadata ranges. Each entry must parse, use the same IP family, and be strictly narrower than and inside `cidr`; validation lives in `internal/egress` so `config` and `plugin` share one rule and neither imports Kubernetes. An unset list renders no `except` field, so existing policies are unchanged. `plugin.Manifest.SpecHash` includes the list, so a changed `except` rolls the service objects.
+
 ## [1.0.0-rc.7] - 2026-12-07
 
 ### Added
