@@ -45,7 +45,7 @@ ENTRYPOINT ["/mcpstub"]
 # after the install. Without the upgrade the release scan fails on those
 # packages. Keep --no-install-recommends and drop the apt lists in the same
 # layer.
-FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS mayfly-agent
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS mayfly-agent
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git curl jq ripgrep \
  && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -o Dpkg::Options::=--force-confold \
