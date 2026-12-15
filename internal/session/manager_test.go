@@ -52,10 +52,9 @@ func testManager(t *testing.T) *Manager {
 	}
 }
 
-func TestPrepareAttachesImagePullSecrets(t *testing.T) {
-	m := testManager(t)
-	m.cfg.Runtime.ImagePullSecrets = []string{"registry-credentials", " "}
-	inst := &instance{
+// prepareInstance is the ready-to-prepare instance the session tests build.
+func prepareInstance() *instance {
+	return &instance{
 		sess: model.Session{ID: "abc123"},
 		runtimeCfg: sessioncfg.Config{
 			Version:      sessioncfg.Version,
@@ -68,6 +67,12 @@ func TestPrepareAttachesImagePullSecrets(t *testing.T) {
 			MaxSteps:     1,
 		},
 	}
+}
+
+func TestPrepareAttachesImagePullSecrets(t *testing.T) {
+	m := testManager(t)
+	m.cfg.Runtime.ImagePullSecrets = []string{"registry-credentials", " "}
+	inst := prepareInstance()
 	spec, err := m.prepare(context.Background(), inst, "mayfly-abc123", "token", 30*time.Minute, "example/agent:1", nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -75,6 +80,31 @@ func TestPrepareAttachesImagePullSecrets(t *testing.T) {
 	pod := spec.Pod()
 	if len(pod.Spec.ImagePullSecrets) != 1 || pod.Spec.ImagePullSecrets[0].Name != "registry-credentials" {
 		t.Fatalf("image pull secrets = %v", pod.Spec.ImagePullSecrets)
+	}
+}
+
+// TestPrepareWiresEgress checks that runtime.egress reaches the pod policy,
+// including the except list that narrows a CIDR.
+func TestPrepareWiresEgress(t *testing.T) {
+	m := testManager(t)
+	m.cfg.Runtime.Egress = []config.EgressRule{{
+		CIDR:   "0.0.0.0/0",
+		Ports:  []int32{443},
+		Except: []string{"10.0.0.0/8"},
+	}}
+	spec, err := m.prepare(context.Background(), prepareInstance(), "mayfly-abc123", "token", 30*time.Minute, "example/agent:1", nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spec.Egress) != 1 {
+		t.Fatalf("egress = %+v", spec.Egress)
+	}
+	block := spec.NetworkPolicy().Spec.Egress[len(spec.Egress)+1].To[0].IPBlock
+	if block == nil || block.CIDR != "0.0.0.0/0" {
+		t.Fatalf("ip block = %+v", block)
+	}
+	if len(block.Except) != 1 || block.Except[0] != "10.0.0.0/8" {
+		t.Fatalf("except = %+v", block.Except)
 	}
 }
 

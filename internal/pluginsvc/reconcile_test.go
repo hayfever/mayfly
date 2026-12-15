@@ -1,6 +1,7 @@
 package pluginsvc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -427,6 +428,88 @@ func TestServiceNetworkPolicy(t *testing.T) {
 	}
 	if len(external.Ports) != 1 || external.Ports[0].Port == nil || external.Ports[0].Port.IntVal != 443 {
 		t.Fatalf("egress ports = %+v", external.Ports)
+	}
+}
+
+// TestServiceNetworkPolicyEgressExcept covers except rendering on a service
+// policy and the manifest hash that rolls it.
+func TestServiceNetworkPolicyEgressExcept(t *testing.T) {
+	plain := serviceManifest("tickets")
+	plain.Service.Egress = []plugin.Egress{{CIDR: "0.0.0.0/0", Ports: []int32{443}}}
+	manifests := []plugin.Manifest{plain}
+	reconciler, cs := newReconciler(t, &manifests, true)
+	ctx := context.Background()
+	if err := reconciler.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	object := plugin.ObjectName("tickets")
+	policy, err := cs.NetworkingV1().NetworkPolicies("plugins").Get(ctx, object, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainBlock := policy.Spec.Egress[1].To[0].IPBlock
+	if plainBlock == nil || plainBlock.CIDR != "0.0.0.0/0" {
+		t.Fatalf("ip block = %+v", plainBlock)
+	}
+	if plainBlock.Except != nil {
+		t.Fatalf("except = %v, want nil", plainBlock.Except)
+	}
+
+	// An unset except and an empty except must render the same policy bytes,
+	// so an existing fixture renders unchanged.
+	empty := serviceManifest("tickets")
+	empty.Service.Egress = []plugin.Egress{{CIDR: "0.0.0.0/0", Ports: []int32{443}, Except: []string{}}}
+	labels, annotations := pluginLabels("tickets"), map[string]string{}
+	before, err := json.Marshal(renderNetworkPolicy(plain, testRender(), labels, annotations))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := json.Marshal(renderNetworkPolicy(empty, testRender(), labels, annotations))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("an empty except changed the policy:\n%s\n%s", before, after)
+	}
+
+	// A changed except rewrites the policy and changes the spec hash.
+	excluded := serviceManifest("tickets")
+	excluded.Service.Egress = []plugin.Egress{{
+		CIDR:   "0.0.0.0/0",
+		Ports:  []int32{443},
+		Except: []string{"10.0.0.0/8", "169.254.0.0/16"},
+	}}
+	manifests = []plugin.Manifest{excluded}
+	cs.ClearActions()
+	if err := reconciler.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	policy, err = cs.NetworkingV1().NetworkPolicies("plugins").Get(ctx, object, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := policy.Spec.Egress[1].To[0].IPBlock
+	if block == nil || strings.Join(block.Except, ",") != "10.0.0.0/8,169.254.0.0/16" {
+		t.Fatalf("ip block = %+v", block)
+	}
+	updated := false
+	for _, action := range cs.Actions() {
+		if action.GetVerb() == "update" && action.GetResource().Resource == "networkpolicies" {
+			updated = true
+		}
+	}
+	if !updated {
+		t.Fatal("the network policy was not updated")
+	}
+	deployment, err := cs.AppsV1().Deployments("plugins").Get(ctx, object, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := deployment.Annotations[k8s.AnnotationSpecHash], renderHash(excluded, testRender()); got != want {
+		t.Fatalf("spec hash = %q, want %q", got, want)
+	}
+	if deployment.Annotations[k8s.AnnotationSpecHash] == renderHash(plain, testRender()) {
+		t.Fatal("an added except did not change the spec hash")
 	}
 }
 

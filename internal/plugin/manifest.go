@@ -12,7 +12,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,6 +21,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/hayfever/mayfly/internal/egress"
 	"github.com/hayfever/mayfly/internal/prompt"
 )
 
@@ -172,10 +172,12 @@ type SidecarSpec struct {
 	Workspace string    `yaml:"workspace"` // none (default), read, write
 }
 
-// Egress permits service traffic to one CIDR and port set.
+// Egress permits service traffic to one CIDR and port set. Except removes
+// narrower subnets from that CIDR, as a Kubernetes IPBlock does.
 type Egress struct {
-	CIDR  string  `yaml:"cidr"`
-	Ports []int32 `yaml:"ports"`
+	CIDR   string   `yaml:"cidr"`
+	Ports  []int32  `yaml:"ports"`
+	Except []string `yaml:"except"`
 }
 
 // ServiceSpec configures a service plugin.
@@ -621,11 +623,12 @@ func (m *Manifest) validateService() error {
 	if !strings.HasPrefix(service.Path, "/") {
 		return m.fail("service.path", "must start with /, not %q", service.Path)
 	}
-	for i, egress := range service.Egress {
-		if _, _, err := net.ParseCIDR(egress.CIDR); err != nil {
-			return m.fail(fmt.Sprintf("service.egress[%d].cidr", i), "%v", err)
+	for i, egressRule := range service.Egress {
+		field, err := egress.Validate(egressRule.CIDR, egressRule.Except)
+		if err != nil {
+			return m.fail(fmt.Sprintf("service.egress[%d].%s", i, field), "%v", err)
 		}
-		for j, port := range egress.Ports {
+		for j, port := range egressRule.Ports {
 			if port < 1 || port > 65535 {
 				return m.fail(fmt.Sprintf("service.egress[%d].ports[%d]", i, j), "must be in 1..65535")
 			}

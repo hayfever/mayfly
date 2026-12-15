@@ -311,6 +311,42 @@ func TestValidateRules(t *testing.T) {
 			},
 			want: "service.egress[0].ports[0]",
 		},
+		{
+			name: "rule 12 egress except syntax",
+			base: serviceManifest,
+			mutate: func(m *Manifest) {
+				m.Service.Egress = []Egress{{CIDR: "10.0.0.0/8", Ports: []int32{443}, Except: []string{"10.1.0.0"}}}
+			},
+			want: "service.egress[0].except[0]",
+		},
+		{
+			name: "rule 12 egress except family",
+			base: serviceManifest,
+			mutate: func(m *Manifest) {
+				m.Service.Egress = []Egress{{CIDR: "10.0.0.0/8", Ports: []int32{443}, Except: []string{"2001:db8::/32"}}}
+			},
+			want: "service.egress[0].except[0]",
+		},
+		{
+			name: "rule 12 egress except equal",
+			base: serviceManifest,
+			mutate: func(m *Manifest) {
+				m.Service.Egress = []Egress{{CIDR: "10.0.0.0/8", Ports: []int32{443}, Except: []string{"10.0.0.0/8"}}}
+			},
+			want: "service.egress[0].except[0]",
+		},
+		{
+			name: "rule 12 egress except outside",
+			base: serviceManifest,
+			mutate: func(m *Manifest) {
+				m.Service.Egress = []Egress{{
+					CIDR:   "10.0.0.0/8",
+					Ports:  []int32{443},
+					Except: []string{"10.1.0.0/16", "11.0.0.0/16"},
+				}}
+			},
+			want: "service.egress[0].except[1]",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -546,6 +582,20 @@ func TestSpecHash(t *testing.T) {
 	changed.Command = "bin/other"
 	if got := changed.SpecHash(); got == first {
 		t.Fatal("spec change did not change the hash")
+	}
+	// An except list renders a NetworkPolicy IPBlock, so adding or changing
+	// one must roll the objects built from this manifest.
+	withoutExcept := serviceManifest()
+	withoutExcept.Service.Egress = []Egress{{CIDR: "0.0.0.0/0", Ports: []int32{443}}}
+	withExcept := serviceManifest()
+	withExcept.Service.Egress = []Egress{{CIDR: "0.0.0.0/0", Ports: []int32{443}, Except: []string{"10.0.0.0/8"}}}
+	changedExcept := serviceManifest()
+	changedExcept.Service.Egress = []Egress{{CIDR: "0.0.0.0/0", Ports: []int32{443}, Except: []string{"192.168.0.0/16"}}}
+	if withExcept.SpecHash() == withoutExcept.SpecHash() {
+		t.Fatal("except did not change the hash")
+	}
+	if withExcept.SpecHash() == changedExcept.SpecHash() {
+		t.Fatal("a changed except did not change the hash")
 	}
 }
 

@@ -717,7 +717,7 @@ func renderNetworkPolicy(manifest plugin.Manifest, cfg RenderConfig, labels, ann
 			ports = append(ports, networkingv1.NetworkPolicyPort{Protocol: &tcp, Port: &allowedPort})
 		}
 		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
-			To:    []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: rule.CIDR}}},
+			To:    []networkingv1.NetworkPolicyPeer{{IPBlock: k8s.IPBlock(rule.CIDR, rule.Except)}},
 			Ports: ports,
 		})
 	}

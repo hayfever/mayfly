@@ -151,6 +151,50 @@ func TestNetworkPolicyRestrictsEgress(t *testing.T) {
 	}
 }
 
+func TestNetworkPolicyEgressExcept(t *testing.T) {
+	spec := testSpec()
+	spec.Egress = []Egress{{
+		CIDR:   "0.0.0.0/0",
+		Ports:  []int32{443},
+		Except: []string{"10.0.0.0/8", "169.254.169.254/32"},
+	}}
+	np := spec.NetworkPolicy()
+	block := np.Spec.Egress[2].To[0].IPBlock
+	if block == nil || block.CIDR != "0.0.0.0/0" {
+		t.Fatalf("ip block = %+v", block)
+	}
+	if got := strings.Join(block.Except, ","); got != "10.0.0.0/8,169.254.169.254/32" {
+		t.Fatalf("except = %q", got)
+	}
+	// The rendered policy must not share the caller's except slice.
+	spec.Egress[0].Except[0] = "192.168.0.0/16"
+	if block.Except[0] != "10.0.0.0/8" {
+		t.Fatal("the rendered IPBlock shares the caller's slice")
+	}
+
+	// An unset except must leave the field nil, so a policy without
+	// exclusions renders exactly as before.
+	plain := testSpec()
+	plain.Egress = []Egress{{CIDR: "203.0.113.0/24", Ports: []int32{443}}}
+	if got := plain.NetworkPolicy().Spec.Egress[2].To[0].IPBlock.Except; got != nil {
+		t.Fatalf("except = %v, want nil", got)
+	}
+	// Both policies must encode identically when except is unset.
+	before, err := json.Marshal(plain.NetworkPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	withEmpty := testSpec()
+	withEmpty.Egress = []Egress{{CIDR: "203.0.113.0/24", Ports: []int32{443}, Except: []string{}}}
+	after, err := json.Marshal(withEmpty.NetworkPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("an empty except changed the rendered policy:\n%s\n%s", before, after)
+	}
+}
+
 func TestSecretAndConfigMap(t *testing.T) {
 	spec := testSpec()
 	secret := spec.Secret()

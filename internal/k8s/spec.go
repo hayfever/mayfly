@@ -70,10 +70,22 @@ const (
 	agentGID = 65532
 )
 
-// Egress permits direct network access from a session pod.
+// Egress permits direct network access from a session pod. Except removes
+// narrower subnets from CIDR, as a Kubernetes IPBlock does.
 type Egress struct {
-	CIDR  string
-	Ports []int32
+	CIDR   string
+	Ports  []int32
+	Except []string
+}
+
+// IPBlock renders an egress CIDR and its excluded subnets. An empty Except
+// leaves the field nil, so a policy without exclusions renders as before.
+func IPBlock(cidr string, except []string) *networkingv1.IPBlock {
+	block := &networkingv1.IPBlock{CIDR: cidr}
+	if len(except) > 0 {
+		block.Except = append([]string(nil), except...)
+	}
+	return block
 }
 
 // SessionSpec contains everything needed to launch one session pod.
@@ -916,7 +928,7 @@ func (s *SessionSpec) NetworkPolicy() *networkingv1.NetworkPolicy {
 			ports = append(ports, networkingv1.NetworkPolicyPort{Protocol: &proto, Port: &port})
 		}
 		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
-			To:    []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: rule.CIDR}}},
+			To:    []networkingv1.NetworkPolicyPeer{{IPBlock: IPBlock(rule.CIDR, rule.Except)}},
 			Ports: ports,
 		})
 	}

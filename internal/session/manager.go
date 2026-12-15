@@ -847,7 +847,7 @@ func (m *Manager) prepare(_ context.Context, inst *instance, podName, token stri
 		SidecarKeys:         sidecarKeys(inst.sidecarKey, cfg.Plugins),
 	}
 	for _, e := range m.cfg.Runtime.Egress {
-		spec.Egress = append(spec.Egress, k8s.Egress{CIDR: e.CIDR, Ports: e.Ports})
+		spec.Egress = append(spec.Egress, k8s.Egress{CIDR: e.CIDR, Ports: e.Ports, Except: e.Except})
 	}
 	if err := spec.Validate(); err != nil {
 		return nil, err
