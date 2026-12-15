@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/hayfever/mayfly/internal/content"
+	"github.com/hayfever/mayfly/internal/egress"
 	"github.com/hayfever/mayfly/internal/sessioncfg"
 )
 
@@ -319,9 +320,14 @@ type RuntimeConfig struct {
 // EgressRule permits direct egress from a session pod to a CIDR. HTTP MCP
 // servers and the LLM are proxied by the control plane, so this is only needed
 // for stdio servers that call external networks.
+//
+// Except removes narrower subnets from the allowed CIDR, as a Kubernetes
+// IPBlock does. An entry such as 0.0.0.0/0 with the private ranges excluded
+// allows the public internet only.
 type EgressRule struct {
-	CIDR  string  `yaml:"cidr"`
-	Ports []int32 `yaml:"ports"`
+	CIDR   string   `yaml:"cidr"`
+	Ports  []int32  `yaml:"ports"`
+	Except []string `yaml:"except"`
 }
 
 // ResourceConfig holds Kubernetes resource quantities.
@@ -1072,6 +1078,9 @@ func (c *Config) Validate() error {
 	if _, err := resource.ParseQuantity(c.Runtime.PluginVolumeLimit); err != nil {
 		return fmt.Errorf("runtime.plugin_volume_limit: %w", err)
 	}
+	if err := validateEgressRules(c.Runtime.Egress); err != nil {
+		return err
+	}
 	if c.LLM.BaseURL == "" {
 		return fmt.Errorf("llm.base_url is required")
 	}
@@ -1290,6 +1299,18 @@ func (c *Config) Validate() error {
 			if t.RateLimit.Burst < 0 {
 				return fmt.Errorf("trigger %q: rate_limit.burst must not be negative", t.Name)
 			}
+		}
+	}
+	return nil
+}
+
+// validateEgressRules checks runtime.egress: each rule needs a CIDR, and each
+// except value must be a narrower CIDR of the same family inside it.
+func validateEgressRules(rules []EgressRule) error {
+	for i, rule := range rules {
+		field, err := egress.Validate(rule.CIDR, rule.Except)
+		if err != nil {
+			return fmt.Errorf("runtime.egress[%d].%s: %w", i, field, err)
 		}
 	}
 	return nil

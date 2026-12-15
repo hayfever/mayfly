@@ -1005,3 +1005,66 @@ func TestToolResultImagesDefault(t *testing.T) {
 		t.Fatalf("unexpected default: %v", *cfg.LLM.ToolResultImages)
 	}
 }
+
+func TestValidateEgressExcept(t *testing.T) {
+	base := func() *Config {
+		cfg := validBase()
+		cfg.Runtime.Backend = "kubernetes"
+		cfg.Runtime.Image = "mayfly-agent:test"
+		cfg.Sessions.Namespace = "mayfly"
+		return cfg
+	}
+	valid := []struct {
+		name  string
+		rules []EgressRule
+	}{
+		{"no rules", nil},
+		{"no except", []EgressRule{{CIDR: "203.0.113.0/24", Ports: []int32{443}}}},
+		{"ipv4 except", []EgressRule{{
+			CIDR:   "0.0.0.0/0",
+			Ports:  []int32{443},
+			Except: []string{"10.0.0.0/8", "192.168.0.0/16", "169.254.0.0/16"},
+		}}},
+		{"ipv6 except", []EgressRule{{
+			CIDR:   "2001:db8::/32",
+			Ports:  []int32{443},
+			Except: []string{"2001:db8:1::/48"},
+		}}},
+	}
+	for _, tc := range valid {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := base()
+			cfg.Runtime.Egress = tc.rules
+			if err := cfg.Validate(); err != nil {
+				t.Fatalf("Validate: %v", err)
+			}
+		})
+	}
+
+	invalid := []struct {
+		name  string
+		rules []EgressRule
+		field string
+	}{
+		{"bad cidr", []EgressRule{{CIDR: "10.0.0.0/33"}}, "runtime.egress[0].cidr"},
+		{"bad except syntax", []EgressRule{{CIDR: "10.0.0.0/8", Except: []string{"10.0.0.0"}}}, "runtime.egress[0].except[0]"},
+		{"family mismatch", []EgressRule{{CIDR: "10.0.0.0/8", Except: []string{"2001:db8::/32"}}}, "runtime.egress[0].except[0]"},
+		{"equal to cidr", []EgressRule{{CIDR: "10.0.0.0/8", Except: []string{"10.0.0.0/8"}}}, "runtime.egress[0].except[0]"},
+		{"outside cidr", []EgressRule{{CIDR: "10.0.0.0/8", Except: []string{"11.0.0.0/16"}}}, "runtime.egress[0].except[0]"},
+		{"padded except", []EgressRule{{CIDR: "10.0.0.0/8", Except: []string{" 10.0.0.0/16"}}}, "runtime.egress[0].except[0]"},
+		{"second rule", []EgressRule{{CIDR: "10.0.0.0/8"}, {CIDR: "10.0.0.0/8", Except: []string{"10.1.0.0/8"}}}, "runtime.egress[1].except[0]"},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := base()
+			cfg.Runtime.Egress = tc.rules
+			err := cfg.Validate()
+			if err == nil {
+				t.Fatal("expected a validation error")
+			}
+			if !strings.Contains(err.Error(), tc.field) {
+				t.Fatalf("error %q does not name %q", err, tc.field)
+			}
+		})
+	}
+}
