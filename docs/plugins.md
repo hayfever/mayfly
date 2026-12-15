@@ -416,7 +416,7 @@ service:
   replicas: 1
   concurrency: 8
   resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 256Mi}}
-  egress: [{cidr: 203.0.113.0/24, ports: [443]}]
+  egress: [{cidr: 203.0.113.0/24, ports: [443], except: [203.0.113.128/25]}]
   transport: stdio
   port: 8080
   path: /mcp
@@ -485,7 +485,7 @@ by Mayfly and cannot be declared. Unknown fields are rejected.
 | `service.resources` | none | `requests` and `limits` for the plugin container |
 | `service.tmpLimit` | `64Mi` | Size of the container's memory-backed `/tmp`, for a read-only root filesystem |
 | `service.shmLimit` | none | Size of a memory-backed `/dev/shm`. Unset mounts none. Set it for a workload that needs shared memory, such as a headless browser |
-| `service.egress` | `[]` | CIDRs and ports the service may reach, besides DNS |
+| `service.egress` | `[]` | CIDRs and ports the service may reach, besides DNS. `except` removes narrower subnets from a rule's `cidr`; each entry must be a narrower CIDR of the same IP family inside `cidr` |
 | `service.transport` | `stdio` | `stdio`: the plugin is a stdio server and Mayfly's adapter serves it over HTTP. `http`: the plugin serves streamable HTTP MCP itself on `port` and `path`, and Mayfly sets `MAYFLY_GATEWAY_KEY` so it can verify call tokens |
 | `service.port`, `service.path` | `8080`, `/mcp` | Where an `http` plugin listens |
 | `service.mcpServer` | empty | Name of an `mcp.servers` entry with `transport: http`. Mayfly creates nothing and calls that server; `image`, `command`, `args`, `local`, `env`, `secrets`, and every other `service` field must be empty |
@@ -665,6 +665,22 @@ A `service` plugin has its own NetworkPolicy: ingress only from `mayflyd`,
 egress only to DNS and `service.egress`. Use a service when a plugin needs
 network access that agents should not have. Allowlists by hostname are not
 supported; NetworkPolicy matches CIDRs.
+
+An egress rule may exclude subnets from its CIDR. This reaches public hosts on
+port 443 while it keeps private, loopback, link-local, and cloud metadata
+ranges out of reach:
+
+```yaml
+service:
+  egress:
+    - cidr: 0.0.0.0/0
+      ports: [443]
+      except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8, 169.254.0.0/16]
+```
+
+Every `except` entry must be a narrower CIDR of the same IP family inside
+`cidr`. A manifest that breaks this rule fails validation with the offending
+field, such as `service.egress[0].except[1]`.
 
 ## Resume and idempotency
 

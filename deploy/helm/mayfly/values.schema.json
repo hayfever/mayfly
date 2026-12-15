@@ -338,6 +338,10 @@
                   "ports": {
                     "type": "array",
                     "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+                  },
+                  "except": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
                   }
                 }
               }

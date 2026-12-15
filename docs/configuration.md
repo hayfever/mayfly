@@ -114,7 +114,7 @@ human message is at most 32 KiB, so keep `inbox_buffer_bytes` above that value.
 | `platform_labels` | `app.kubernetes.io/name: mayflyd` | Pod labels used in the egress rule |
 | `network_policy` | `true` | Create a per-session NetworkPolicy |
 | `dns_namespace` | `kube-system` | Namespace allowed for DNS egress |
-| `egress` | `[]` | Extra egress CIDRs: `[{cidr: 203.0.113.0/24, ports: [443]}]` |
+| `egress` | `[]` | Extra egress CIDRs: `[{cidr: 203.0.113.0/24, ports: [443]}]`. `except` removes narrower subnets from `cidr`, as a Kubernetes `IPBlock` does. Each entry must be a narrower CIDR of the same IP family inside `cidr` |
 | `workspace_limit` | `1Gi` | Workspace size. With `sessions.persistent_workspace` it sizes the workspace half of the per-session PVC (`mayfly-<id>-workspace`); otherwise it sizes the EmptyDir |
 | `artifact_volume_limit` | `1Gi` | Artifact staging size. With persistence, the PVC is sized as `workspace_limit + artifact_volume_limit` because the bundle is staged on the same claim; otherwise it sizes the artifact EmptyDir |
 | `plugin_volume_limit` | `512Mi` | Size of the EmptyDir that holds the copied files of all inline plugins in one session pod |
@@ -124,6 +124,23 @@ human message is at most 32 KiB, so keep `inbox_buffer_bytes` above that value.
 | `env` | `{}` | Literal environment variables added to the session pod. Do not put secrets here; pod specs are readable in the namespace. `MAYFLY_CONFIG` and `MAYFLY_SESSION_TOKEN` are owned by the control plane and are rejected at startup |
 | `poll_interval` | `2s` | Pod state polling interval |
 | `pod_labels` | `{}` | Extra labels for session objects |
+
+An egress rule may exclude subnets from its CIDR. This allows the public internet on port 443 while it keeps the private, loopback, link-local, and cloud metadata ranges reachable only through the control plane:
+
+```yaml
+runtime:
+  egress:
+    - cidr: 0.0.0.0/0
+      ports: [443]
+      except:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 127.0.0.0/8
+        - 169.254.0.0/16
+```
+
+Every `except` entry must be a narrower CIDR of the same IP family inside `cidr`. Mayfly rejects an entry that does not parse, has surrounding whitespace, has the other IP family, equals `cidr`, or falls outside `cidr`.
 
 ## llm
 
