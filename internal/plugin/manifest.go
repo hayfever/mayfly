@@ -734,7 +734,6 @@ func checkResources(resources Resources) (string, error) {
 // nothing, or a positive quantity. A zero or negative limit would render a
 // volume Kubernetes cannot size, so it is a manifest error.
 func checkLimit(raw string) error {
-	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil
 	}

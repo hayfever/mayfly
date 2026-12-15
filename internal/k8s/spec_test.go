@@ -1014,6 +1014,10 @@ func TestValidateSidecarLimits(t *testing.T) {
 		{name: "invalid shm", shm: "huge", want: "shm_limit"},
 		{name: "zero shm", shm: "0Mi", want: "shm_limit"},
 		{name: "negative shm", shm: "-512Mi", want: "shm_limit"},
+		{name: "whitespace-only tmp", tmp: "   ", want: "tmp_limit"},
+		{name: "padded tmp", tmp: " 128Mi ", want: "tmp_limit"},
+		{name: "whitespace-only shm", shm: "   ", want: "shm_limit"},
+		{name: "padded shm", shm: " 1Gi ", want: "shm_limit"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

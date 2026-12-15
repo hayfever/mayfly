@@ -250,7 +250,7 @@ func validateSidecarPlugin(p sessioncfg.Plugin) error {
 // volume. A zero or negative limit is an error: an emptyDir of that size is
 // either meaningless or a mount that admits no write.
 func checkLimitQuantity(raw string) error {
-	if strings.TrimSpace(raw) == "" {
+	if raw == "" {
 		return nil
 	}
 	quantity, err := resource.ParseQuantity(raw)

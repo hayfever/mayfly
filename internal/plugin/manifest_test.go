@@ -296,6 +296,30 @@ func TestValidateRules(t *testing.T) {
 			want:   "sidecar.shmLimit",
 		},
 		{
+			name:   "rule 11 tmpLimit whitespace only",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.TmpLimit = "   " },
+			want:   "sidecar.tmpLimit",
+		},
+		{
+			name:   "rule 11 tmpLimit padded",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.TmpLimit = " 128Mi " },
+			want:   "sidecar.tmpLimit",
+		},
+		{
+			name:   "rule 11 shmLimit whitespace only",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.ShmLimit = "   " },
+			want:   "sidecar.shmLimit",
+		},
+		{
+			name:   "rule 11 shmLimit padded",
+			base:   sidecarManifest,
+			mutate: func(m *Manifest) { m.Sidecar.ShmLimit = " 1Gi " },
+			want:   "sidecar.shmLimit",
+		},
+		{
 			name:   "rule 12 replicas",
 			base:   serviceManifest,
 			mutate: func(m *Manifest) { m.Service.Replicas = new(int32(21)) },
@@ -357,6 +381,18 @@ func TestValidateRules(t *testing.T) {
 			name:   "rule 12 shmLimit negative",
 			base:   serviceManifest,
 			mutate: func(m *Manifest) { m.Service.ShmLimit = "-512Mi" },
+			want:   "service.shmLimit",
+		},
+		{
+			name:   "rule 12 tmpLimit whitespace only",
+			base:   serviceManifest,
+			mutate: func(m *Manifest) { m.Service.TmpLimit = "   " },
+			want:   "service.tmpLimit",
+		},
+		{
+			name:   "rule 12 shmLimit padded",
+			base:   serviceManifest,
+			mutate: func(m *Manifest) { m.Service.ShmLimit = " 1Gi " },
 			want:   "service.shmLimit",
 		},
 	}
