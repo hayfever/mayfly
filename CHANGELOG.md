@@ -4,11 +4,17 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ## [Unreleased]
 
+## [1.0.0-rc.8] - 2026-12-15
+
 ### Added
 
 - Sessions can be one-shot. `oneShot` on an agent, `one_shot` on a trigger, `one_shot` in a create request, a `generic` webhook payload, or a queue job closes the session once its first turn finishes instead of waiting for `sessions.idle_timeout` or the TTL. An explicit request value wins over the agent, and the default is `false`. `mayfly run --one-shot` sets it, and `GET /api/v1/sessions` reports it as `one_shot`. The flag is preserved in `session.json`, so a replacement pod resumes a journaled turn and then closes.
 - Sidecar and service plugins accept `tmpLimit` and `shmLimit`. `tmpLimit` sizes the container's memory-backed `/tmp` and defaults to `64Mi`, which keeps the rendered pod unchanged. `shmLimit` adds a memory-backed `/dev/shm` of that size, for a workload such as a headless browser; unset mounts none. A sidecar gets its own `plugin-shm-<name>` volume, so one plugin cannot reach another's shared memory. A zero, negative, or unparseable size fails validation, and either field changes the rendered spec hash so `Reconcile` rolls the Deployment.
 - Egress rules accept an optional `except` list. `runtime.egress[].except` and `service.egress[].except` remove narrower subnets from a rule's `cidr`, rendered as a NetworkPolicy `IPBlock`. This allows a broad CIDR such as `0.0.0.0/0` on port 443 while it excludes private, loopback, link-local, and cloud metadata ranges. Each entry must parse, use the same IP family, and be strictly narrower than and inside `cidr`; validation lives in `internal/egress` so `config` and `plugin` share one rule and neither imports Kubernetes. An unset list renders no `except` field, so existing policies are unchanged. `plugin.Manifest.SpecHash` includes the list, so a changed `except` rolls the service objects.
+
+### Fixed
+
+- `mayfly-agent` bumps its `node:26-bookworm-slim` base digest (`c54438b`) and rebuilds with Debian security fixes for util-linux (CVE-2026-53613, 2.38.1-5+deb12u4) and glibc (CVE-2026-136270, 2.36-9+deb12u15) that flagged the published 1.0.0-rc.7 image scan.
 
 ## [1.0.0-rc.7] - 2026-12-07
 
@@ -348,6 +354,7 @@ Historical: these describe 0.1.0, and many no longer apply. See the README for c
 - Sidecar calls carry a short-lived token signed with the session's `gateway-key`, which is mounted only into sidecars. Service calls carry a token signed with the per-plugin key in `mayfly-gateway-<name>`.
 - The default NetworkPolicy requires a CNI that enforces it. The e2e suite verifies enforcement.
 
+[1.0.0-rc.8]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.8
 [1.0.0-rc.7]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.7
 [1.0.0-rc.6]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.6
 [1.0.0-rc.5]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.5
