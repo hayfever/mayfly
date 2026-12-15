@@ -282,3 +282,39 @@ func TestContentLimitsDefaults(t *testing.T) {
 		t.Fatal("an explicit false must refuse images")
 	}
 }
+
+func TestConfigRoundTripsOneShot(t *testing.T) {
+	cfg := validConfig()
+	cfg.OneShot = true
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded["one_shot"] != true {
+		t.Fatalf("one_shot key = %v", decoded["one_shot"])
+	}
+	var round Config
+	if err := json.Unmarshal(raw, &round); err != nil {
+		t.Fatal(err)
+	}
+	if !round.OneShot {
+		t.Fatal("one_shot was not preserved")
+	}
+	// A session that is not one-shot writes no key, so the document a
+	// replacement pod reads is the one the previous build wrote.
+	cfg.OneShot = false
+	raw, err = json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "one_shot") {
+		t.Fatalf("one_shot was written as false: %s", raw)
+	}
+}

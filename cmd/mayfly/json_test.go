@@ -257,3 +257,37 @@ func TestArtifactOutputAliases(t *testing.T) {
 		})
 	}
 }
+
+// TestRunOneShotFlag covers the flag's two states: set, it sends one_shot, and
+// unset, the key is absent so an agent's oneShot is not overridden.
+func TestRunOneShotFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		want  bool
+		field bool
+	}{
+		{"set", []string{"--prompt", "hello", "--one-shot", "--json"}, true, true},
+		{"unset", []string{"--prompt", "hello", "--json"}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var body map[string]any
+			apiServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				io.WriteString(w, `{"session":{"id":"s1","status":"pending"},"url":"http://ui/s1"}`)
+			}))
+			if err := cmdRun(tc.args); err != nil {
+				t.Fatal(err)
+			}
+			got, present := body["one_shot"]
+			if present != tc.field {
+				t.Fatalf("one_shot present = %v, want %v (body %+v)", present, tc.field, body)
+			}
+			if present && got != tc.want {
+				t.Fatalf("one_shot = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

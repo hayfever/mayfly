@@ -551,7 +551,10 @@ type TriggerConfig struct {
 	// Zero uses the server default.
 	MaxBodyBytes int64            `yaml:"max_body_bytes"`
 	RateLimit    *RateLimitConfig `yaml:"rate_limit"`
-	Secret       string           `yaml:"-"`
+	// OneShot closes each session this trigger starts once its first turn
+	// finishes. Nil uses the agent's oneShot and then the default, false.
+	OneShot *bool  `yaml:"one_shot"`
+	Secret  string `yaml:"-"`
 }
 
 // RateLimitConfig bounds how many sessions one trigger can request. Requests

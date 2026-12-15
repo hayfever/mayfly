@@ -1179,6 +1179,13 @@ components:
           type: array
           items:
             type: string
+        one_shot:
+          type: boolean
+          description: >
+            Close the session once its first turn finishes, instead of waiting
+            for the idle timeout or the TTL. Omitted uses the agent's
+            `oneShot` and then the default, `false`. An explicit value here
+            wins over the agent.
     Session:
       type: object
       description: >
@@ -1229,6 +1236,11 @@ components:
             type: string
         trigger:
           $ref: "#/components/schemas/Trigger"
+        one_shot:
+          type: boolean
+          description: >
+            The session closes once its first turn finishes. Absent when the
+            session runs normally.
         ttl_seconds:
           type: integer
         created_at:

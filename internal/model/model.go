@@ -81,6 +81,9 @@ type Session struct {
 	MCPServers []string      `json:"mcp_servers"`
 	Plugins    []string      `json:"plugins"`
 	Trigger    TriggerInfo   `json:"trigger"`
+	// OneShot reports that the session closes once its first turn finishes,
+	// instead of waiting for the idle timeout or the TTL.
+	OneShot bool `json:"one_shot,omitempty"`
 	// Backend and PodName describe the runtime placement. They are internal
 	// to the control plane and are not part of the public session object.
 	Backend      string        `json:"backend"`

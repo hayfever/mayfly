@@ -61,3 +61,73 @@ func TestPublicSessionHidesInternals(t *testing.T) {
 		}
 	}
 }
+
+// TestCreateSessionOneShot checks the request flag reaches the session record
+// and the public view, and that an omitted key leaves a normal session.
+func TestCreateSessionOneShot(t *testing.T) {
+	server, _ := sessionServer(t, 1)
+	handler := server.Handler()
+
+	for _, tc := range []struct {
+		name  string
+		body  string
+		want  bool
+		field bool
+	}{
+		{"explicit true", `{"prompt":"batch","agent":"helper","one_shot":true}`, true, true},
+		{"explicit false", `{"prompt":"batch","agent":"helper","one_shot":false}`, false, false},
+		{"omitted", `{"prompt":"batch","agent":"helper"}`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := adminRequest(t, handler, http.MethodPost, "/api/v1/sessions", tc.body)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+			}
+			var out struct {
+				Session map[string]any `json:"session"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+			got, present := out.Session["one_shot"]
+			if present != tc.field {
+				t.Fatalf("one_shot present = %v, want %v: %s", present, tc.field, rec.Body.String())
+			}
+			if present && got != tc.want {
+				t.Fatalf("one_shot = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestOpenAPIDocumentsOneShot keeps the spec honest: the create request and
+// the session object both name the flag, and neither requires it.
+func TestOpenAPIDocumentsOneShot(t *testing.T) {
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Required   []string                  `yaml:"required"`
+				Properties map[string]map[string]any `yaml:"properties"`
+			} `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	loadSpec(t, &doc)
+	for _, schema := range []string{"CreateSessionRequest", "Session"} {
+		entry, ok := doc.Components.Schemas[schema]
+		if !ok {
+			t.Fatalf("spec has no %s schema", schema)
+		}
+		prop, ok := entry.Properties["one_shot"]
+		if !ok {
+			t.Fatalf("%s schema does not expose one_shot", schema)
+		}
+		if prop["type"] != "boolean" {
+			t.Fatalf("%s one_shot type = %v", schema, prop["type"])
+		}
+		for _, required := range entry.Required {
+			if required == "one_shot" {
+				t.Fatalf("%s requires one_shot", schema)
+			}
+		}
+	}
+}

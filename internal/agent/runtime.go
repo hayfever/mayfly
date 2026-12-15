@@ -310,6 +310,16 @@ func (r *Runtime) Run(ctx context.Context) error {
 			}
 		case <-turnFinished:
 			pending.finish()
+			// A message the inbox already delivered is durable work, so a
+			// one-shot session drains it before it decides to close. A normal
+			// session keeps handling it through the user channel below.
+			if r.cfg.OneShot {
+				drainUser(ctx, userCh, workCh, &pending)
+			}
+			if r.oneShotDone(&pending, &stopErr) {
+				reason = "completed"
+				goto shutdown
+			}
 			// A long turn is not an idle session. The idle timer measures
 			// silence from the user, not from the runtime.
 			resetIdle()
@@ -496,6 +506,39 @@ func (c *turnCounter) finish() {
 }
 
 func (c *turnCounter) active() bool { return c.n > 0 }
+
+// drainUser starts every message already waiting in the inbox queue, so a
+// one-shot session does not close in front of work it has accepted.
+func drainUser(ctx context.Context, userCh <-chan model.Event, workCh chan<- model.Event, pending *turnCounter) {
+	for {
+		select {
+		case ev := <-userCh:
+			if enqueueUser(ctx, workCh, ev) {
+				pending.start()
+			}
+		default:
+			return
+		}
+	}
+}
+
+// oneShotDone reports whether a one-shot session must close now: its first
+// turn finished, no queued turn is waiting, and no fatal error ended the run.
+// A queued message keeps the session open, because the runtime accepted it as
+// durable work. A fatal error is handed to stopErr, so shutdown reports the
+// failure instead of a completion.
+func (r *Runtime) oneShotDone(pending *turnCounter, stopErr *error) bool {
+	if !r.cfg.OneShot || pending.active() {
+		return false
+	}
+	select {
+	case err := <-r.fatalCh:
+		*stopErr = err
+		return true
+	default:
+		return true
+	}
+}
 
 // signalStop decides what a signal without a close event means. A resumable
 // session leaves its turn to a replacement; one that cannot resume finalizes

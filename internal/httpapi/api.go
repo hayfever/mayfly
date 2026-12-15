@@ -23,6 +23,9 @@ type createRequest struct {
 	TTL        string   `json:"ttl"`
 	Skills     []string `json:"skills"`
 	MCPServers []string `json:"mcp_servers"`
+	// OneShot closes the session once its first turn finishes. Omitted keeps
+	// the agent's setting and then the default, false.
+	OneShot *bool `json:"one_shot"`
 }
 
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +51,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		TTL:        ttl,
 		Skills:     req.Skills,
 		MCPServers: req.MCPServers,
+		OneShot:    req.OneShot,
 		Trigger:    model.TriggerInfo{Kind: "api", Name: "http"},
 	}
 	// Report a bad request as invalid_request before any record exists.

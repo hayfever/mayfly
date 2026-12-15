@@ -15,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hayfever/mayfly/internal/gateway"
 	"github.com/hayfever/mayfly/internal/journal"
 	"github.com/hayfever/mayfly/internal/llm"
 	"github.com/hayfever/mayfly/internal/model"
+	"github.com/hayfever/mayfly/internal/platformclient"
 	"github.com/hayfever/mayfly/internal/sessioncfg"
 )
 
@@ -709,6 +711,160 @@ func TestRedeliveredPendingEventKeepsItsTurnKey(t *testing.T) {
 	} {
 		if err := verifyTurn(entries, ev); err == nil {
 			t.Fatalf("%s: a different message passed the step-0 identity check", name)
+		}
+	}
+}
+
+// oneShotPlatform is a minimal control plane for one Run: it streams one user
+// message on the inbox, records events, and captures the finalize report.
+type oneShotPlatform struct {
+	mu       sync.Mutex
+	finalize map[string]string
+	events   int
+}
+
+func (p *oneShotPlatform) handler(t *testing.T, prompt string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /internal/v1/sessions/s1/inbox", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		flusher, _ := w.(http.Flusher)
+		ev := model.Event{Seq: 1, Type: model.EventUserMessage, Actor: "trigger", Text: prompt, Time: time.Now().UTC()}
+		data, err := json.Marshal(ev)
+		if err != nil {
+			return
+		}
+		_, _ = fmt.Fprintf(w, "event: message\ndata: %s\n\n", data)
+		if flusher != nil {
+			flusher.Flush()
+		}
+		// Stay open: a one-shot session must close on its own turn rather
+		// than wait for the idle or TTL timer.
+		<-r.Context().Done()
+	})
+	mux.HandleFunc("POST /internal/v1/sessions/s1/events", func(w http.ResponseWriter, r *http.Request) {
+		p.mu.Lock()
+		p.events++
+		p.mu.Unlock()
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/v1/sessions/s1/artifacts", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_ = json.NewEncoder(w).Encode(model.ArtifactInfo{Key: "sessions/s1/bundle.tar.gz", Size: 1, SHA256: strings.Repeat("a", 64)})
+	})
+	mux.HandleFunc("POST /internal/v1/sessions/s1/finalize", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		p.mu.Lock()
+		p.finalize = body
+		p.mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	})
+	return mux
+}
+
+func (p *oneShotPlatform) finalized() map[string]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.finalize
+}
+
+// TestRunOneShotClosesAfterFirstTurn covers the core promise: with a long idle
+// timeout and TTL, a one-shot session finishes its first turn and finalizes at
+// once, with reason completed.
+func TestRunOneShotClosesAfterFirstTurn(t *testing.T) {
+	runOneShotRuntime(t, true)
+}
+
+// TestRunWithoutOneShotStaysOpen covers the unchanged behavior: the same
+// runtime keeps running after its first turn when one-shot is off.
+func TestRunWithoutOneShotStaysOpen(t *testing.T) {
+	runOneShotRuntime(t, false)
+}
+
+func runOneShotRuntime(t *testing.T, oneShot bool) {
+	t.Helper()
+	dir := t.TempDir()
+	llmStub := &toolLLM{}
+	llmServer := httptest.NewServer(llmStub.handler())
+	defer llmServer.Close()
+
+	platform := &oneShotPlatform{}
+	platformServer := httptest.NewServer(platform.handler(t, "do it"))
+	defer platformServer.Close()
+
+	r := testRuntime(t, dir, llmServer.URL, journal.NewMemory())
+	r.cfg.TTLSeconds = 3600
+	r.cfg.IdleTimeoutSeconds = 3600
+	r.cfg.ArtifactMaxBytes = 16 << 20
+	r.cfg.OneShot = oneShot
+	r.platform = platformclient.New(platformServer.URL, "s1", "token")
+	r.gateway = &fakeGateway{discovery: gateway.Discovery{}}
+	r.dispatch = r.tools.Dispatch
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+
+	// The turn runs and, when one-shot is on, the runtime finalizes by itself.
+	deadline := time.After(20 * time.Second)
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("runtime exited with an error: %v", err)
+			}
+			final := platform.finalized()
+			if !oneShot {
+				t.Fatalf("a normal session exited on its own: %+v", final)
+			}
+			if final["status"] != "completed" {
+				t.Fatalf("final status = %q, want completed", final["status"])
+			}
+			if final["reason"] != "completed" {
+				t.Fatalf("final reason = %q, want completed", final["reason"])
+			}
+			if got := llmStub.count(); got != 2 {
+				t.Fatalf("model requests = %d, want 2", got)
+			}
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
+		if oneShot {
+			if platform.finalized() != nil {
+				// Run returns right after the report; wait for it so the
+				// assertion above sees the same completion.
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Fatalf("runtime exited with an error: %v", err)
+					}
+				case <-deadline:
+					t.Fatal("one-shot runtime did not return after finalizing")
+				}
+			}
+			continue
+		}
+		// A normal session finishes the turn and keeps running; the inbox
+		// stream stays open, so Run must not return.
+		if llmStub.count() >= 2 {
+			select {
+			case err := <-done:
+				t.Fatalf("normal session exited: %v", err)
+			case <-time.After(300 * time.Millisecond):
+				cancel()
+				return
+			}
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("one-shot session did not finalize; one_shot=%v", oneShot)
+		default:
 		}
 	}
 }

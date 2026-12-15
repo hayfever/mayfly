@@ -529,3 +529,80 @@ func TestTruncateKeepsRunes(t *testing.T) {
 		}
 	}
 }
+
+// TestGenericOneShotFromPayloadAndTrigger covers both sources: the trigger's
+// own key, and a payload boolean that overrides it in either direction.
+func TestGenericOneShotFromPayloadAndTrigger(t *testing.T) {
+	enabled := true
+	cfg := config.TriggerConfig{Name: "generic", Type: "generic", AllowUnsigned: true, OneShot: &enabled}
+	header := http.Header{"Content-Type": {"application/json"}}
+
+	res, err := Parse(cfg, header, []byte(`{"prompt":"do it"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Options.OneShot == nil || !*res.Options.OneShot {
+		t.Fatalf("trigger one_shot = %v, want true", res.Options.OneShot)
+	}
+
+	res, err = Parse(cfg, header, []byte(`{"prompt":"do it","one_shot":false}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Options.OneShot == nil || *res.Options.OneShot {
+		t.Fatalf("payload override = %v, want an explicit false", res.Options.OneShot)
+	}
+
+	off := config.TriggerConfig{Name: "generic", Type: "generic", AllowUnsigned: true}
+	res, err = Parse(off, header, []byte(`{"prompt":"do it"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Options.OneShot != nil {
+		t.Fatalf("unset one_shot = %v, want nil", res.Options.OneShot)
+	}
+	res, err = Parse(off, header, []byte(`{"prompt":"do it","one_shot":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Options.OneShot == nil || !*res.Options.OneShot {
+		t.Fatalf("payload one_shot = %v, want true", res.Options.OneShot)
+	}
+	// A non-boolean value is ignored rather than guessed.
+	res, err = Parse(off, header, []byte(`{"prompt":"do it","one_shot":"yes"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Options.OneShot != nil {
+		t.Fatalf("string one_shot = %v, want nil", res.Options.OneShot)
+	}
+}
+
+// TestTriggerOneShotReachesEveryType covers the parsers that carry only the
+// configured key.
+func TestTriggerOneShotReachesEveryType(t *testing.T) {
+	enabled := true
+	for _, typ := range []string{"github", "slack", "datadog"} {
+		cfg := config.TriggerConfig{Name: typ, Type: typ, AllowUnsigned: true, OneShot: &enabled}
+		var header http.Header
+		var body []byte
+		switch typ {
+		case "github":
+			header = http.Header{"X-GitHub-Event": {"push"}, "Content-Type": {"application/json"}}
+			body = []byte(`{"ref":"refs/heads/main","repository":{"full_name":"acme/app"}}`)
+		case "slack":
+			header = http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}
+			body = []byte("text=hello&user_name=bob&channel=ops")
+		case "datadog":
+			header = http.Header{"Content-Type": {"application/json"}}
+			body = []byte(`{"title":"t","text":"b","alert_type":"error"}`)
+		}
+		res, err := Parse(cfg, header, body)
+		if err != nil {
+			t.Fatalf("%s: %v", typ, err)
+		}
+		if res.Options.OneShot == nil || !*res.Options.OneShot {
+			t.Fatalf("%s one_shot = %v, want true", typ, res.Options.OneShot)
+		}
+	}
+}

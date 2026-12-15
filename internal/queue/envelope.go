@@ -58,6 +58,9 @@ type SessionSpec struct {
 	Skills     []string       `json:"skills,omitempty"`
 	MCPServers []string       `json:"mcp_servers,omitempty"`
 	Artifacts  []ArtifactSpec `json:"artifacts,omitempty"`
+	// OneShot closes the session once its first turn finishes. Nil keeps the
+	// agent's setting and then the default, false.
+	OneShot *bool `json:"one_shot,omitempty"`
 }
 
 // ArtifactSpec is one stored input a session may read.
@@ -261,6 +264,7 @@ func sessionSpec(opts session.CreateOptions) *SessionSpec {
 		Model:      opts.Model,
 		Skills:     opts.Skills,
 		MCPServers: opts.MCPServers,
+		OneShot:    opts.OneShot,
 	}
 	if opts.TTL != 0 {
 		spec.TTL = opts.TTL.String()
@@ -274,7 +278,7 @@ func sessionSpec(opts session.CreateOptions) *SessionSpec {
 		})
 	}
 	if spec.Title == "" && spec.Model == "" && spec.TTL == "" && len(spec.Skills) == 0 &&
-		len(spec.MCPServers) == 0 && len(spec.Artifacts) == 0 {
+		len(spec.MCPServers) == 0 && len(spec.Artifacts) == 0 && spec.OneShot == nil {
 		return nil
 	}
 	return &spec
@@ -322,6 +326,7 @@ func createOptions(env Envelope) (session.CreateOptions, error) {
 	opts.Model = env.Session.Model
 	opts.Skills = env.Session.Skills
 	opts.MCPServers = env.Session.MCPServers
+	opts.OneShot = env.Session.OneShot
 	if env.Session.TTL != "" {
 		ttl, err := time.ParseDuration(env.Session.TTL)
 		if err != nil {

@@ -106,15 +106,16 @@ Find the session created for a delivery with `GET /api/v1/queue/jobs/{job_id}`: 
   "ttl": "30m",
   "model": "gpt-4.1-mini",
   "skills": ["incident-triage"],
-  "mcp_servers": ["github"]
+  "mcp_servers": ["github"],
+  "one_shot": true
 }
 ```
 
-`prompt` is required. Empty `agent` selects the default agent. Empty `skills` or `mcp_servers` selects the agent defaults. `model` must be the default or in `llm.allow_models`. A `title` longer than 200 bytes is truncated rune-safely at the limit, and a title derived from the first line of the prompt gets the same bound.
+`prompt` is required. Empty `agent` selects the default agent. Empty `skills` or `mcp_servers` selects the agent defaults. `model` must be the default or in `llm.allow_models`. A `title` longer than 200 bytes is truncated rune-safely at the limit, and a title derived from the first line of the prompt gets the same bound. `one_shot` closes the session once its first turn finishes, without waiting for the idle timeout or the TTL. An omitted key keeps the agent's `oneShot` and then `false`, and an explicit value wins over the agent.
 
 A request body with a field this build does not know returns `400 invalid_request`. A typo in an option is therefore visible, not silently ignored. The same rule applies to the message, close, and attach-ticket bodies.
 
-The session object holds the id, title, status, prompt, agent, harness, model, skills, MCP servers, plugins, trigger, TTL, timestamps, message count, model usage, model budget, artifact metadata, and error. `llm_usage` reports prompt tokens, completion tokens, forwarded model calls, and how many calls were estimated. A budgeted session reports `llm_usage` from creation, at zeros; a session without a budget reports it after its first model call. `llm_budget` reports the resolved token and request limits, and it is absent when the session has no limit. The durable reservation of an in-flight call is not exposed. The runtime backend, the pod name, and the artifact store URI are control-plane internals and never appear in a response. Download the bundle through `GET /api/v1/sessions/{id}/artifact`.
+The session object holds the id, title, status, prompt, agent, harness, model, skills, MCP servers, plugins, trigger, the `one_shot` flag, TTL, timestamps, message count, model usage, model budget, artifact metadata, and error. `llm_usage` reports prompt tokens, completion tokens, forwarded model calls, and how many calls were estimated. A budgeted session reports `llm_usage` from creation, at zeros; a session without a budget reports it after its first model call. `llm_budget` reports the resolved token and request limits, and it is absent when the session has no limit. The durable reservation of an in-flight call is not exposed. The runtime backend, the pod name, and the artifact store URI are control-plane internals and never appear in a response. Download the bundle through `GET /api/v1/sessions/{id}/artifact`.
 
 Response `201`:
 

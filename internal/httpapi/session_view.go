@@ -21,6 +21,7 @@ type apiSession struct {
 	MCPServers   []string            `json:"mcp_servers"`
 	Plugins      []string            `json:"plugins"`
 	Trigger      model.TriggerInfo   `json:"trigger"`
+	OneShot      bool                `json:"one_shot,omitempty"`
 	TTLSeconds   int                 `json:"ttl_seconds"`
 	CreatedAt    time.Time           `json:"created_at"`
 	StartedAt    *time.Time          `json:"started_at,omitempty"`
@@ -57,6 +58,7 @@ func newAPISession(sess model.Session) apiSession {
 		MCPServers:   sess.MCPServers,
 		Plugins:      sess.Plugins,
 		Trigger:      sess.Trigger,
+		OneShot:      sess.OneShot,
 		TTLSeconds:   sess.TTLSeconds,
 		CreatedAt:    sess.CreatedAt,
 		StartedAt:    sess.StartedAt,

@@ -132,6 +132,10 @@
           "type": "array",
           "items": {"$ref": "#/$defs/artifact"},
           "description": "Inputs the producer already stored. The session may read them; the control plane only checks the reference."
+        },
+        "one_shot": {
+          "type": "boolean",
+          "description": "Close the session once its first turn finishes, instead of waiting for the idle timeout or the TTL. Omitted uses the agent's oneShot and then the default, false."
         }
       },
       "additionalProperties": true

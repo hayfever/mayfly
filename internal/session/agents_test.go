@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"strings"
@@ -219,4 +220,86 @@ func TestAgentInfoListsPlugins(t *testing.T) {
 		return
 	}
 	t.Fatal("agent writer is missing")
+}
+
+// TestOneShotPrecedence covers the resolution order: an explicit create value
+// wins over the agent, which wins over the default.
+func TestOneShotPrecedence(t *testing.T) {
+	tru, fls := true, false
+	cases := []struct {
+		name     string
+		request  *bool
+		agent    *bool
+		expected bool
+	}{
+		{"default", nil, nil, false},
+		{"agent on", nil, &tru, true},
+		{"agent off", nil, &fls, false},
+		{"request on, agent off", &tru, &fls, true},
+		{"request off, agent on", &fls, &tru, false},
+		{"request on, no agent", &tru, nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveOneShot(tc.request, tc.agent); got != tc.expected {
+				t.Fatalf("one shot = %v, want %v", got, tc.expected)
+			}
+		})
+	}
+}
+
+// TestCreateResolvesOneShot checks the value reaches both the runtime config
+// and the public session object, and that the agent's manifest supplies it
+// when the request is silent.
+func TestCreateResolvesOneShot(t *testing.T) {
+	ctx := context.Background()
+	m := testManager(t)
+	m.runner = nopRunner{}
+	enabled := true
+	m.bundle = &project.Bundle{Agents: []agents.Agent{{
+		Source:     "agents.yaml",
+		Definition: agents.Definition{Name: "batch", OneShot: &enabled},
+	}}}
+	if err := m.loadAgents(); err != nil {
+		t.Fatal(err)
+	}
+
+	inherited, err := m.Create(ctx, CreateOptions{Prompt: "hello", Agent: "batch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inherited.OneShot {
+		t.Fatalf("agent oneShot did not reach the session")
+	}
+	inst, ok := m.instance(inherited.ID)
+	if !ok {
+		t.Fatal("session is not registered")
+	}
+	if !inst.runtimeCfg.OneShot {
+		t.Fatalf("runtime config one_shot = false, want true")
+	}
+
+	overridden, err := m.Create(ctx, CreateOptions{Prompt: "hello", Agent: "batch", OneShot: new(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overridden.OneShot {
+		t.Fatalf("request false did not override the agent")
+	}
+	inst, _ = m.instance(overridden.ID)
+	if inst.runtimeCfg.OneShot {
+		t.Fatalf("runtime config kept one_shot true after a request false")
+	}
+
+	plain, err := m.Create(ctx, CreateOptions{Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.OneShot {
+		t.Fatalf("default one_shot = true, want false")
+	}
+	inst, _ = m.instance(plain.ID)
+	if inst.runtimeCfg.OneShot {
+		t.Fatalf("default runtime one_shot = true")
+	}
 }

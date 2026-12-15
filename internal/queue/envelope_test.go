@@ -435,3 +435,49 @@ func TestEnvelopeDecodesPreKindSession(t *testing.T) {
 		t.Fatalf("pre-kind job = %+v", job)
 	}
 }
+
+// TestEnvelopeOneShotRoundTrip checks the optional session flag survives the
+// envelope, satisfies the job schema, and stays absent when unset so an
+// existing producer's payload is unchanged.
+func TestEnvelopeOneShotRoundTrip(t *testing.T) {
+	now := time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
+	schema := compileJobSchema(t)
+
+	enabled := true
+	options := fullOptions()
+	options.OneShot = &enabled
+	job := NewJob("repo-hooks", "delivery-one-shot", options, now)
+	raw, err := json.Marshal(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte(`"one_shot":true`)) {
+		t.Fatalf("envelope has no one_shot: %s", raw)
+	}
+	validateJobJSON(t, schema, job)
+
+	var got Job
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Options.OneShot == nil || !*got.Options.OneShot {
+		t.Fatalf("decoded one_shot = %v, want true", got.Options.OneShot)
+	}
+	again, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(again, raw) {
+		t.Fatalf("second encode =\n%s\nwant\n%s", again, raw)
+	}
+
+	// A nil flag keeps the payload byte-identical to a job that predates it.
+	plain := NewJob("repo-hooks", "delivery-plain", fullOptions(), now)
+	plainRaw, err := json.Marshal(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(plainRaw, []byte("one_shot")) {
+		t.Fatalf("unset one_shot was written: %s", plainRaw)
+	}
+}

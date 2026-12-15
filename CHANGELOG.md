@@ -4,6 +4,10 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ## [Unreleased]
 
+### Added
+
+- Sessions can be one-shot. `oneShot` on an agent, `one_shot` on a trigger, `one_shot` in a create request, a `generic` webhook payload, or a queue job closes the session once its first turn finishes instead of waiting for `sessions.idle_timeout` or the TTL. An explicit request value wins over the agent, and the default is `false`. `mayfly run --one-shot` sets it, and `GET /api/v1/sessions` reports it as `one_shot`. The flag is preserved in `session.json`, so a replacement pod resumes a journaled turn and then closes.
+
 ## [1.0.0-rc.7] - 2026-12-07
 
 ### Added

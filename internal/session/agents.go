@@ -292,6 +292,15 @@ func agentAllowShell(agent agents.Agent, cfg *config.Config) bool {
 	return config.Bool(cfg.Sessions.AllowShell, false)
 }
 
+// resolveOneShot applies the one-shot precedence: an explicit request value
+// wins, then the agent's setting, then the default, false.
+func resolveOneShot(request, agentDefault *bool) bool {
+	if request != nil {
+		return *request
+	}
+	return agentDefault != nil && *agentDefault
+}
+
 func harnessName(agent agents.Agent) string {
 	if agent.Harness == "" {
 		return "mayfly"

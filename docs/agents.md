@@ -44,6 +44,7 @@ agents:
     allowShell: true
     maxSteps: 40
     maxHistoryMessages: 120
+    oneShot: true
     runtime:
       env:
         MAYFLY_AGENT_EXAMPLE: triage
@@ -70,6 +71,7 @@ agents:
 | `maxLLMTokens` | Prompt and completion token budget for a session of this agent. `0` keeps `sessions.max_llm_tokens` |
 | `maxLLMRequests` | Forwarded model call budget for a session of this agent. `0` keeps `sessions.max_llm_requests` |
 | `maxHistoryMessages` | Messages sent to the model |
+| `oneShot` | Close each session of this agent once its first turn finishes, without waiting for `sessions.idle_timeout` or the TTL. `false` and an omitted key keep a normal session. An explicit `one_shot` in a create request or a webhook payload wins over this value |
 | `runtime` | Optional harness image, command, environment, and harness-specific config |
 | `default` | At most one agent across all manifests may be default |
 | `schedules` | Scheduled source runs bound to this agent. See [sources.md](sources.md) |

@@ -176,6 +176,10 @@ type Config struct {
 	// from the journal and the same workspace. A runtime that is not resumable
 	// finalizes on SIGTERM instead of leaving the turn to a replacement.
 	Resumable bool `json:"resumable,omitempty"`
+	// OneShot closes the session once its first turn finishes, rather than
+	// waiting for the idle timeout or the TTL. It is resolved at creation and
+	// kept here so a replacement pod still closes the same way.
+	OneShot bool `json:"one_shot,omitempty"`
 }
 
 // ContentLimits returns the image bounds, with defaults for unset fields.

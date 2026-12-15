@@ -49,11 +49,15 @@ type Definition struct {
 	// MaxLLMTokens and MaxLLMRequests override sessions.max_llm_tokens and
 	// sessions.max_llm_requests for a session of this agent. Zero keeps the
 	// global value.
-	MaxLLMTokens   int        `yaml:"maxLLMTokens" json:"maxLLMTokens"`
-	MaxLLMRequests int        `yaml:"maxLLMRequests" json:"maxLLMRequests"`
-	Runtime        Runtime    `yaml:"runtime" json:"runtime"`
-	Schedules      []Schedule `yaml:"schedules" json:"schedules"`
-	Default        bool       `yaml:"default" json:"default"`
+	MaxLLMTokens   int `yaml:"maxLLMTokens" json:"maxLLMTokens"`
+	MaxLLMRequests int `yaml:"maxLLMRequests" json:"maxLLMRequests"`
+	// OneShot closes a session of this agent once its first turn finishes,
+	// instead of waiting for the idle timeout or TTL. Nil keeps the default,
+	// false, and an explicit request value wins over it.
+	OneShot   *bool      `yaml:"oneShot" json:"oneShot,omitempty"`
+	Runtime   Runtime    `yaml:"runtime" json:"runtime"`
+	Schedules []Schedule `yaml:"schedules" json:"schedules"`
+	Default   bool       `yaml:"default" json:"default"`
 }
 
 // Schedule runs one source on a cron expression.

@@ -135,3 +135,37 @@ func TestBuildValidatesPlugins(t *testing.T) {
 		t.Fatalf("plugins = %v", names)
 	}
 }
+
+func TestBuildKeepsOneShot(t *testing.T) {
+	enabled := true
+	agent, err := Build(Definition{Name: "ok", OneShot: &enabled}, "agent.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if agent.OneShot == nil || !*agent.OneShot {
+		t.Fatalf("oneShot = %v", agent.OneShot)
+	}
+	var loaded Definition
+	if err := yaml.Unmarshal([]byte("name: ok\noneShot: true\n"), &loaded); err != nil {
+		t.Fatal(err)
+	}
+	if loaded.OneShot == nil || !*loaded.OneShot {
+		t.Fatalf("yaml oneShot = %v", loaded.OneShot)
+	}
+	loaded = Definition{}
+	if err := json.Unmarshal([]byte(`{"name":"ok","oneShot":false}`), &loaded); err != nil {
+		t.Fatal(err)
+	}
+	if loaded.OneShot == nil || *loaded.OneShot {
+		t.Fatalf("json oneShot = %v, want an explicit false", loaded.OneShot)
+	}
+	// An omitted key stays nil, so the agent inherits the request instead of
+	// forcing false.
+	empty := Definition{}
+	if err := yaml.Unmarshal([]byte("name: ok\n"), &empty); err != nil {
+		t.Fatal(err)
+	}
+	if empty.OneShot != nil {
+		t.Fatalf("omitted oneShot = %v, want nil", empty.OneShot)
+	}
+}

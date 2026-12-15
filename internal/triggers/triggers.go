@@ -122,6 +122,7 @@ func parseGeneric(cfg config.TriggerConfig, header http.Header, body []byte) (*R
 		Agent:      cfg.Agent,
 		Skills:     cfg.Skills,
 		MCPServers: cfg.MCPServers,
+		OneShot:    cfg.OneShot,
 	}
 	prompt := ""
 	if v, ok := payload["prompt"].(string); ok {
@@ -149,6 +150,12 @@ func parseGeneric(cfg config.TriggerConfig, header http.Header, body []byte) (*R
 	}
 	opts.Skills = stringSlice(payload["skills"], opts.Skills)
 	opts.MCPServers = stringSlice(payload["mcp_servers"], opts.MCPServers)
+	// A payload boolean overrides this trigger's setting in both directions,
+	// so a sender can ask for one delivery to close after its first turn or
+	// to stay open.
+	if v, ok := payload["one_shot"].(bool); ok {
+		opts.OneShot = &v
+	}
 	prompt, err := applyTemplate(cfg, Data{
 		Trigger: cfg.Name,
 		Type:    cfg.Type,
@@ -215,6 +222,7 @@ func parseDatadog(cfg config.TriggerConfig, header http.Header, body []byte) (*R
 		Agent:      cfg.Agent,
 		Skills:     cfg.Skills,
 		MCPServers: cfg.MCPServers,
+		OneShot:    cfg.OneShot,
 		Trigger:    model.TriggerInfo{Kind: "datadog", Name: cfg.Name, Event: alertType},
 	}}, nil
 }
@@ -258,6 +266,7 @@ func parseGitHub(cfg config.TriggerConfig, header http.Header, body []byte) (*Re
 		Agent:      cfg.Agent,
 		Skills:     cfg.Skills,
 		MCPServers: cfg.MCPServers,
+		OneShot:    cfg.OneShot,
 		Trigger: model.TriggerInfo{
 			Kind:     "github",
 			Name:     cfg.Name,
@@ -322,6 +331,7 @@ func parseSlack(cfg config.TriggerConfig, header http.Header, body []byte) (*Res
 		Agent:      cfg.Agent,
 		Skills:     cfg.Skills,
 		MCPServers: cfg.MCPServers,
+		OneShot:    cfg.OneShot,
 		Trigger:    model.TriggerInfo{Kind: "slack", Name: cfg.Name, Event: "slash_command", Actor: user},
 	}, DeliveryKey: strings.TrimSpace(values.Get("trigger_id"))}, nil
 }

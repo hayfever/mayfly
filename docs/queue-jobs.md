@@ -26,6 +26,7 @@ a rename, a type or constraint change, or a change to a required list.
     "ttl": "45m",
     "skills": ["reporting"],
     "mcp_servers": ["echo"],
+    "one_shot": true,
     "artifacts": [
       {
         "key": "runs/a.json",
@@ -64,6 +65,7 @@ a rename, a type or constraint change, or a change to a required list.
 | `session.skills` | string array | Skills the session may use. |
 | `session.mcp_servers` | string array | MCP servers the session may call. |
 | `session.artifacts` | object array | Inputs the producer stored. The session may read them. |
+| `session.one_shot` | boolean | Close the session once its first turn finishes. Omitted uses the agent's `oneShot` and then `false`. |
 
 An artifact has `key`, `sha256`, `bytes`, and an optional `content_type`. The
 control plane checks the reference and does not fetch the bytes.

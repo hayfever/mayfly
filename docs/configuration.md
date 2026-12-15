@@ -401,6 +401,7 @@ triggers:
     ttl: 30m
     skills: [incident-triage]
     mcp_servers: [github]
+    one_shot: true
     max_body_bytes: 262144
     rate_limit:
       requests: 30
@@ -416,6 +417,7 @@ triggers:
 | `allow_unsigned` | Skip verification. Use only for local development |
 | `template` | Optional Go `text/template` applied to a `Data` value |
 | `ttl`, `model`, `agent`, `skills`, `mcp_servers` | Session defaults for this trigger |
+| `one_shot` | Close each session this trigger starts once its first turn finishes. Omitted uses the agent's `oneShot` and then `false`. A `one_shot` boolean in a `generic` JSON payload wins over this key |
 | `timestamp_window` | Optional replay window for `generic` and `datadog`. When set, `X-Mayfly-Timestamp` must hold Unix seconds inside the window and the signature covers `<timestamp>.<body>`. Omitted or `0s` keeps the body-only signature. Negative is rejected, and so is the key on a `github` or `slack` trigger or together with `allow_unsigned` |
 | `max_body_bytes` | Webhook body limit for this trigger. `0` or an omitted key uses `server.webhook_max_body_bytes`. Must be at most `16777216` |
 | `rate_limit.requests` | Sessions admitted per `interval`. Default `30`. `0` disables the limit |

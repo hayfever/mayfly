@@ -91,6 +91,10 @@ type CreateOptions struct {
 	// instead of starting another one. Queue handlers pass the job ID so a
 	// crash between Create and Ack cannot start a second session.
 	IdempotencyKey string
+	// OneShot closes the session once its first turn finishes. An explicit
+	// value wins over the agent's oneShot; nil keeps the agent's setting and
+	// then the default, false.
+	OneShot *bool
 }
 
 // ArtifactRef is one stored input a session may read.
@@ -446,6 +450,7 @@ type request struct {
 	mcpNames   []string
 	plugins    []sessioncfg.Plugin
 	artifacts  []sessioncfg.Artifact
+	oneShot    bool
 }
 
 // resolveRequest checks opts and resolves every reference it names. It has no
@@ -520,6 +525,7 @@ func (m *Manager) resolveRequest(opts CreateOptions) (request, error) {
 		mcpNames:   mcpNames,
 		plugins:    resolvedPlugins,
 		artifacts:  artifacts,
+		oneShot:    resolveOneShot(opts.OneShot, agent.OneShot),
 	}, nil
 }
 
@@ -538,6 +544,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOptions) (*model.Sessio
 		return nil, err
 	}
 	prompt, ttl, agent, modelName := req.prompt, req.ttl, req.agent, req.model
+	oneShot := req.oneShot
 	resolvedSkills, skillNames, resolvedMCP, mcpNames := req.skills, req.skillNames, req.mcp, req.mcpNames
 	maxSteps := agent.MaxSteps
 	if maxSteps <= 0 {
@@ -620,6 +627,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOptions) (*model.Sessio
 		CreatedAt:            now,
 		AgentVersion:         version.Version,
 		IdempotencyKey:       opts.IdempotencyKey,
+		OneShot:              oneShot,
 		// max_restarts: 0 means no replacement will ever start, so a signal
 		// must finalize instead of leaving the turn to one.
 		Resumable: m.cfg.Sessions.MaxRestarts > 0 &&
@@ -639,6 +647,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOptions) (*model.Sessio
 			MCPServers:   mcpNames,
 			Plugins:      pluginNames(req.plugins),
 			Trigger:      opts.Trigger,
+			OneShot:      oneShot,
 			Backend:      m.cfg.Runtime.Backend,
 			TTLSeconds:   int(ttl.Seconds()),
 			CreatedAt:    now,

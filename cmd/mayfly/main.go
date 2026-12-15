@@ -81,7 +81,7 @@ Commands:
   version [--json]
       print the build version, commit, and date
   run --prompt TEXT [--agent NAME] [--title T] [--ttl 30m] [--model M]
-      [--skill NAME]... [--mcp NAME]... [--json]
+      [--skill NAME]... [--mcp NAME]... [--one-shot] [--json]
       create a session
   agents [--json]
       list the configured agents
@@ -319,6 +319,18 @@ func parseArgs(fs *flag.FlagSet, args []string, valueFlags ...string) ([]string,
 	return positional, nil
 }
 
+// flagSet reports whether the caller named the flag on the command line.
+// parseArgs keeps only the flags it was given, so Visit sees those alone.
+func flagSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
+}
+
 type stringList []string
 
 func (s *stringList) String() string { return strings.Join(*s, ",") }
@@ -332,6 +344,7 @@ type runFlags struct {
 	*flag.FlagSet
 	prompt, agent, title, ttl, model *string
 	asJSON                           *bool
+	oneShot                          *bool
 	skills, mcps                     stringList
 }
 
@@ -345,6 +358,7 @@ func newRunFlags() *runFlags {
 	f.ttl = fs.String("ttl", "", "session TTL, e.g. 30m")
 	f.model = fs.String("model", "", "model name")
 	f.asJSON = fs.Bool("json", false, "print the session as JSON")
+	f.oneShot = fs.Bool("one-shot", false, "close the session when its first turn finishes")
 	fs.Var(&f.skills, "skill", "skill name (repeatable)")
 	fs.Var(&f.mcps, "mcp", "MCP server name (repeatable)")
 	return f
@@ -358,7 +372,7 @@ func cmdRun(args []string) error {
 	if *f.prompt == "" {
 		return fmt.Errorf("--prompt is required")
 	}
-	body, _ := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"prompt":      *f.prompt,
 		"agent":       *f.agent,
 		"title":       *f.title,
@@ -366,7 +380,13 @@ func cmdRun(args []string) error {
 		"model":       *f.model,
 		"skills":      f.skills,
 		"mcp_servers": f.mcps,
-	})
+	}
+	// The flag is sent only when the caller sets it: an explicit false would
+	// override an agent whose manifest sets oneShot.
+	if flagSet(f.FlagSet, "one-shot") {
+		payload["one_shot"] = *f.oneShot
+	}
+	body, _ := json.Marshal(payload)
 	resp, err := request(http.MethodPost, "/api/v1/sessions", body) //nolint:bodyclose // decodeResponse closes the body.
 	if err != nil {
 		return err
