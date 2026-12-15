@@ -857,9 +857,20 @@ func runOneShotRuntime(t *testing.T, oneShot bool) {
 			case err := <-done:
 				t.Fatalf("normal session exited: %v", err)
 			case <-time.After(300 * time.Millisecond):
-				cancel()
-				return
 			}
+			// Stop the runtime and wait for Run to return. Its shutdown runs
+			// the finalize artifact upload, which writes inside the test's
+			// TempDir; returning early races with t.TempDir cleanup.
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("runtime exited with an error: %v", err)
+				}
+			case <-deadline:
+				t.Fatal("runtime did not stop after cancel")
+			}
+			return
 		}
 		select {
 		case <-deadline:
