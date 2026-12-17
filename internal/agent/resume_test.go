@@ -811,71 +811,62 @@ func runOneShotRuntime(t *testing.T, oneShot bool) {
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()
 
-	// The turn runs and, when one-shot is on, the runtime finalizes by itself.
-	deadline := time.After(20 * time.Second)
-	for {
+	if oneShot {
+		// A one-shot session finalizes and Run returns on its own. Wait for
+		// Run instead of polling the finalize handler, which records the
+		// report before the HTTP response reaches the runtime.
 		select {
 		case err := <-done:
 			if err != nil {
 				t.Fatalf("runtime exited with an error: %v", err)
 			}
-			final := platform.finalized()
-			if !oneShot {
-				t.Fatalf("a normal session exited on its own: %+v", final)
-			}
-			if final["status"] != "completed" {
-				t.Fatalf("final status = %q, want completed", final["status"])
-			}
-			if final["reason"] != "completed" {
-				t.Fatalf("final reason = %q, want completed", final["reason"])
-			}
-			if got := llmStub.count(); got != 2 {
-				t.Fatalf("model requests = %d, want 2", got)
-			}
-			return
+		case <-time.After(20 * time.Second):
+			t.Fatal("one-shot runtime did not finish its first turn")
+		}
+		final := platform.finalized()
+		if final == nil {
+			t.Fatal("one-shot runtime returned without finalizing")
+		}
+		if final["status"] != "completed" {
+			t.Fatalf("final status = %q, want completed", final["status"])
+		}
+		if final["reason"] != "completed" {
+			t.Fatalf("final reason = %q, want completed", final["reason"])
+		}
+		if got := llmStub.count(); got != 2 {
+			t.Fatalf("model requests = %d, want 2", got)
+		}
+		return
+	}
+
+	// A normal session finishes the turn and keeps running; the inbox
+	// stream stays open, so Run must not return.
+	turn := time.NewTimer(20 * time.Second)
+	defer turn.Stop()
+	for llmStub.count() < 2 {
+		select {
+		case err := <-done:
+			t.Fatalf("normal session exited: %v", err)
+		case <-turn.C:
+			t.Fatal("normal session did not finish its first turn")
 		case <-time.After(20 * time.Millisecond):
 		}
-		if oneShot {
-			if platform.finalized() != nil {
-				// Run returns right after the report; wait for it so the
-				// assertion above sees the same completion.
-				select {
-				case err := <-done:
-					if err != nil {
-						t.Fatalf("runtime exited with an error: %v", err)
-					}
-				case <-deadline:
-					t.Fatal("one-shot runtime did not return after finalizing")
-				}
-			}
-			continue
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("normal session exited: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	// Stop the runtime and wait for Run to return. Its shutdown runs the
+	// finalize artifact upload, which writes inside the test's TempDir;
+	// returning early races with t.TempDir cleanup.
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("runtime exited with an error: %v", err)
 		}
-		// A normal session finishes the turn and keeps running; the inbox
-		// stream stays open, so Run must not return.
-		if llmStub.count() >= 2 {
-			select {
-			case err := <-done:
-				t.Fatalf("normal session exited: %v", err)
-			case <-time.After(300 * time.Millisecond):
-			}
-			// Stop the runtime and wait for Run to return. Its shutdown runs
-			// the finalize artifact upload, which writes inside the test's
-			// TempDir; returning early races with t.TempDir cleanup.
-			cancel()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Fatalf("runtime exited with an error: %v", err)
-				}
-			case <-deadline:
-				t.Fatal("runtime did not stop after cancel")
-			}
-			return
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("one-shot session did not finalize; one_shot=%v", oneShot)
-		default:
-		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("runtime did not stop after cancel")
 	}
 }
