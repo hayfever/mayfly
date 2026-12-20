@@ -4,6 +4,17 @@ All notable changes are recorded here. The project follows semantic versioning o
 
 ## [Unreleased]
 
+## [1.0.0-rc.9] - 2026-12-20
+
+### Changed
+
+- Go module dependencies are updated: miniredis v2.41.0, aws-sdk-go-v2 v1.51.0, go-redis v9.24.1, and smithy-go v1.31.1. `mayfly-agent` uses the `node:26-bookworm-slim` base digest `4a58077`.
+
+### Fixed
+
+- `mayfly-agent` rebuilds with Debian security fixes for libexpat (CVE-2026-113351, CVE-2026-115506, CVE-2026-117610, CVE-2026-118370, and CVE-2026-137992; 2.5.0-1+deb12u6) that flagged the published 1.0.0-rc.8 image scan.
+- The one-shot runtime test waits for the runtime to return before cleanup, which removes a polling race.
+
 ## [1.0.0-rc.8] - 2026-12-15
 
 ### Added
@@ -354,6 +365,7 @@ Historical: these describe 0.1.0, and many no longer apply. See the README for c
 - Sidecar calls carry a short-lived token signed with the session's `gateway-key`, which is mounted only into sidecars. Service calls carry a token signed with the per-plugin key in `mayfly-gateway-<name>`.
 - The default NetworkPolicy requires a CNI that enforces it. The e2e suite verifies enforcement.
 
+[1.0.0-rc.9]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.9
 [1.0.0-rc.8]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.8
 [1.0.0-rc.7]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.7
 [1.0.0-rc.6]: https://github.com/hayfever/mayfly/releases/tag/v1.0.0-rc.6
